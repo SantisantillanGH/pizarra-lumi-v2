@@ -21,6 +21,7 @@ function motor(grado, ingles) {
   const ctx = new Function(`
     let GRADO=${grado},SK=[],DIAG=[],MATS=[];const byC={},GEN={},BANK={},EXPL={},CHK={},REG={};
     const students={},me='a';const save=()=>{};
+    const AJ={pausadas:[],ocultos:[],editados:{},propios:{},glosario:[],sinGen:[]};const pausada=()=>false;const usaGen=c=>!!GEN[c];const bancoDe=c=>BANK[c]||[];
     ${corte('const R=(a,b)', 'function cargar(')}
     ${corte('const keyOf=', 'const kindOf=')}
     ${corte('const sc=(s,c)', 'const avgS=')}

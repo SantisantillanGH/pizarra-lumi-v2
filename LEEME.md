@@ -2,7 +2,9 @@
 
 App de aprendizaje adaptativo para 3° a 6° grado (Provincia de Buenos Aires): Matemática, Prácticas del Lenguaje e Inglés, con tutora de pistas sin IA, panel docente, tareas desde PDF, evaluaciones y cursos con código.
 
-**Versión 2:** cada curso tiene grado (3° a 6°) e Inglés activable; 99 habilidades con diagnóstico por grado y repaso del grado anterior; evaluaciones con apertura, cierre, tiempo límite, intento único y nota. Es un sitio independiente del prototipo de 4° grado, con su propio proyecto de Supabase: para publicarlo, seguí [PUBLICAR.md](PUBLICAR.md).
+**Versión 2:** cada curso tiene grado (3° a 6°) e Inglés activable; 99 habilidades con diagnóstico por grado y repaso del grado anterior; evaluaciones con apertura, cierre, tiempo límite, intento único y nota. Para cada curso, la docente puede pausar temas, revisar los ejercicios (ocultarlos, simplificarlos o agregar los suyos), armar un glosario de palabras difíciles, subir cuentos a una biblioteca y armar tareas con el banco, con un cuento o con ideas de actividades. Los alumnos tienen un botón para repasar lo aprendido en cada materia.
+
+Es un sitio independiente del prototipo de 4° grado, con su propio proyecto de Supabase: para publicarlo, seguí [PUBLICAR.md](PUBLICAR.md).
 
 Es un sitio estático (`index.html` + `config.js`) que guarda los datos en **Supabase**.
 

@@ -351,3 +351,137 @@ grant execute on function
   public.evaluacion_responder(text, uuid, jsonb, boolean) to anon, authenticated;
 
 notify pgrst, 'reload schema';
+
+-- =====================================================================
+-- 6. Ajustes del curso y biblioteca de cuentos
+--  * ajustes: temas pausados, ejercicios ocultos o editados, ejercicios
+--    propios de la docente y glosario de palabras difíciles.
+--  * cuentos: textos que sube la docente, con sus preguntas.
+-- =====================================================================
+alter table public.cursos add column if not exists ajustes jsonb not null default '{}'::jsonb;
+
+create table if not exists public.cuentos (
+  id        uuid primary key default gen_random_uuid(),
+  curso_id  uuid not null references public.cursos(id) on delete cascade,
+  titulo    text not null check (char_length(titulo) between 1 and 80),
+  autor     text not null default '' check (char_length(autor) <= 60),
+  texto     text not null check (char_length(texto) between 1 and 20000),
+  preguntas jsonb not null default '[]'::jsonb check (jsonb_typeof(preguntas) = 'array' and jsonb_array_length(preguntas) <= 30),
+  creado    timestamptz not null default now()
+);
+create index if not exists cuentos_curso on public.cuentos (curso_id);
+alter table public.cuentos enable row level security;
+revoke all on public.cuentos from anon, authenticated;
+
+create or replace function public.curso_ajustes(p_token text, p_curso uuid, p_ajustes jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare k text;
+begin
+  perform _mi_curso(p_token, p_curso);
+  if jsonb_typeof(p_ajustes) <> 'object' or octet_length(p_ajustes::text) > 200000 then return jsonb_build_object('error', 'muy_grande'); end if;
+  for k in select jsonb_object_keys(p_ajustes) loop
+    if k not in ('pausadas', 'ocultos', 'editados', 'propios', 'glosario', 'sinGen') then return jsonb_build_object('error', 'invalido'); end if;
+  end loop;
+  if jsonb_typeof(coalesce(p_ajustes->'pausadas', '[]')) <> 'array' or jsonb_typeof(coalesce(p_ajustes->'ocultos', '[]')) <> 'array'
+     or jsonb_typeof(coalesce(p_ajustes->'sinGen', '[]')) <> 'array' or jsonb_typeof(coalesce(p_ajustes->'glosario', '[]')) <> 'array'
+     or jsonb_typeof(coalesce(p_ajustes->'editados', '{}')) <> 'object' or jsonb_typeof(coalesce(p_ajustes->'propios', '{}')) <> 'object'
+     or jsonb_array_length(coalesce(p_ajustes->'glosario', '[]')) > 300 then
+    return jsonb_build_object('error', 'invalido');
+  end if;
+  update cursos set ajustes = p_ajustes where id = p_curso;
+  return p_ajustes;
+end $$;
+
+create or replace function public._cuento_json(c public.cuentos, con_texto boolean) returns jsonb
+language sql stable as $$
+  select jsonb_build_object('id', c.id, 'titulo', c.titulo, 'autor', c.autor, 'n', jsonb_array_length(c.preguntas),
+    'palabras', array_length(regexp_split_to_array(trim(c.texto), '\s+'), 1), 'creado', (extract(epoch from c.creado) * 1000)::bigint)
+  || case when con_texto then jsonb_build_object('texto', c.texto, 'preguntas', c.preguntas) else '{}'::jsonb end
+$$;
+
+create or replace function public.cuento_guardar(p_token text, p_curso uuid, p_id uuid, p_titulo text, p_autor text, p_texto text, p_preguntas jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare c cuentos;
+begin
+  perform _mi_curso(p_token, p_curso);
+  if coalesce(trim(p_titulo), '') = '' or coalesce(trim(p_texto), '') = '' then return jsonb_build_object('error', 'incompleto'); end if;
+  if char_length(p_texto) > 20000 then return jsonb_build_object('error', 'muy_largo'); end if;
+  if jsonb_typeof(coalesce(p_preguntas, '[]')) <> 'array' or jsonb_array_length(coalesce(p_preguntas, '[]')) > 30
+     or octet_length(coalesce(p_preguntas, '[]')::text) > 60000 then return jsonb_build_object('error', 'preguntas'); end if;
+  if p_id is null then
+    if (select count(*) from cuentos where curso_id = p_curso) >= 50 then return jsonb_build_object('error', 'demasiados'); end if;
+    insert into cuentos(curso_id, titulo, autor, texto, preguntas)
+      values (p_curso, left(trim(p_titulo), 80), left(coalesce(trim(p_autor), ''), 60), trim(p_texto), coalesce(p_preguntas, '[]'))
+      returning * into c;
+  else
+    update cuentos set titulo = left(trim(p_titulo), 80), autor = left(coalesce(trim(p_autor), ''), 60), texto = trim(p_texto), preguntas = coalesce(p_preguntas, '[]')
+      where id = p_id and curso_id = p_curso returning * into c;
+    if c.id is null then raise exception 'sin_permiso'; end if;
+  end if;
+  return _cuento_json(c, true);
+end $$;
+
+create or replace function public.cuento_borrar(p_token text, p_cuento uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _mi_curso(p_token, (select curso_id from cuentos where id = p_cuento));
+  delete from cuentos where id = p_cuento;
+end $$;
+
+-- Lista de cuentos (docente: con texto; alumno: sin texto, se lee con cuento_leer)
+create or replace function public.docente_cuentos(p_token text, p_curso uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _mi_curso(p_token, p_curso);
+  return coalesce((select jsonb_agg(_cuento_json(c, true) order by c.creado desc) from cuentos c where c.curso_id = p_curso), '[]'::jsonb);
+end $$;
+
+create or replace function public.alumno_cuentos(p_token text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a uuid := _alumno(p_token);
+begin
+  return coalesce((select jsonb_agg(_cuento_json(c, false) order by c.creado desc) from cuentos c
+    where c.curso_id = (select curso_id from alumnos where id = a)), '[]'::jsonb);
+end $$;
+
+create or replace function public.cuento_leer(p_token text, p_cuento uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a uuid := _alumno(p_token); c cuentos;
+begin
+  select * into c from cuentos where id = p_cuento and curso_id = (select curso_id from alumnos where id = a);
+  if c.id is null then return jsonb_build_object('error', 'no_existe'); end if;
+  return _cuento_json(c, true);
+end $$;
+
+-- El panel docente y el estado del alumno incluyen los ajustes del curso.
+create or replace function public.curso_panel(p_token text, p_curso uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _mi_curso(p_token, p_curso);
+  return jsonb_build_object(
+    'curso', (select _curso_json(c) from cursos c where c.id = p_curso),
+    'ajustes', (select ajustes from cursos where id = p_curso),
+    'alumnos', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'nombre', a.nombre, 'tiene_clave', a.pin_hash is not null, 'estado', a.estado) order by lower(a.nombre)) from alumnos a where a.curso_id = p_curso), '[]'::jsonb),
+    'tareas', coalesce((select jsonb_agg(_tarea_json(t) order by t.creada desc) from tareas t where t.curso_id = p_curso), '[]'::jsonb),
+    'alertas', coalesce((select jsonb_agg(jsonb_build_object('id', l.id, 'aid', l.alumno_id, 'texto', l.texto, 't', (extract(epoch from l.creada) * 1000)::bigint) order by l.creada) from alertas l join alumnos a on a.id = l.alumno_id where a.curso_id = p_curso), '[]'::jsonb));
+end $$;
+
+create or replace function public.alumno_estado(p_token text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a alumnos;
+begin
+  select * into a from alumnos where id = _alumno(p_token);
+  return jsonb_build_object(
+    'alumno', jsonb_build_object('id', a.id, 'nombre', a.nombre, 'curso', a.curso_id, 'estado', a.estado),
+    'curso', (select _curso_json(c) from cursos c where c.id = a.curso_id),
+    'ajustes', (select ajustes from cursos where id = a.curso_id),
+    'tareas', coalesce((select jsonb_agg(_tarea_json(t) order by t.creada desc) from tareas t where t.curso_id = a.curso_id), '[]'::jsonb));
+end $$;
+
+revoke execute on function public._cuento_json(public.cuentos, boolean) from public, anon, authenticated;
+revoke execute on function public.curso_ajustes(text, uuid, jsonb), public.cuento_guardar(text, uuid, uuid, text, text, text, jsonb),
+  public.cuento_borrar(text, uuid), public.docente_cuentos(text, uuid), public.alumno_cuentos(text), public.cuento_leer(text, uuid) from public;
+grant execute on function public.curso_ajustes(text, uuid, jsonb), public.cuento_guardar(text, uuid, uuid, text, text, text, jsonb),
+  public.cuento_borrar(text, uuid), public.docente_cuentos(text, uuid), public.alumno_cuentos(text), public.cuento_leer(text, uuid) to anon, authenticated;
+
+notify pgrst, 'reload schema';

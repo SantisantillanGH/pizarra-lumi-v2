@@ -180,6 +180,8 @@ button:disabled{opacity:.6;cursor:wait}
 body.exam .fab,body.exam aside,body.exam nav{display:none!important}
 body.exam .app{grid-template-columns:minmax(0,1fr)!important}
 .opts button[aria-pressed=true]{outline:4px solid var(--ing)}
+.glos{background:#fff7d6;color:#1d2340;border-radius:14px;padding:10px 14px;margin-top:12px;font-size:15px;display:grid;gap:4px}
+mark{background:#ffe08a;border-radius:4px;padding:0 2px}
 </style>
 </head>
 <body>
@@ -250,8 +252,9 @@ function normEstado(e){
  return o;
 }
 const keyOf=X=>X.sk+'|'+(X.text||'').slice(0,30)+'|'+X.q+'|'+(X.o?X.o[X.a]:'');
-function item(code,s){const seen=(s&&s.vistos)||[];const g=GEN[code];
- const b=(BANK[code]||[]).map(x=>({...x,sk:code})),fresh=b.filter(x=>!seen.includes(keyOf(x)));
+function item(code,s){const seen=(s&&s.vistos)||[];let g=usaGen(code)?GEN[code]:null;
+ const b=bancoDe(code).map(x=>({...x,sk:code})),fresh=b.filter(x=>!seen.includes(keyOf(x)));
+ if(!b.length&&!g)g=GEN[code];
  if(fresh.length&&(!g||Math.random()<.35))return fresh.at(R(0,fresh.length-1));
  if(g){let x;for(let i=0;i<10;i++){x={...g(),sk:code};if(!seen.includes(keyOf(x)))break}return x}
  return b.slice().sort((x,y)=>seen.indexOf(keyOf(x))-seen.indexOf(keyOf(y))).at(0)}
@@ -280,33 +283,34 @@ const myCursos=()=>Object.entries(cursos).sort((a,b)=>(a[1].div+a[1].turno).loca
 const OWN=['nombre','curso','tiene_clave'];
 const fromRow=(a,curso)=>({...normEstado(a.estado),nombre:a.nombre,curso:a.curso||curso,tiene_clave:a.tiene_clave});
 const estadoOf=s=>{const e={};for(const k in s)if(!OWN.includes(k))e[k]=s[k];return e};
-let saveT=null,saving=Promise.resolve();
-function save(id){if(role!=='al'||id!==me)return;const s=students[id];s.hist=(s.hist||[]).slice(-40);clearTimeout(saveT);saveT=setTimeout(flush,700)}
-function flush(){clearTimeout(saveT);saveT=null;if(role!=='al'||!tok||!students[me])return saving;const e=estadoOf(students[me]),k=tok;saving=saving.then(()=>api('alumno_guardar',{p_token:k,p_estado:e})).catch(err=>{if(err.code!=='sesion_invalida')toast('No se pudo guardar tu avance. Revisá internet.')});return saving}
+let saveT=null,saveDesde=0,saving=Promise.resolve();
+// Guarda 0,7 s después de la última acción, y como máximo cada 3 s aunque el alumno siga respondiendo.
+function save(id){if(role!=='al'||id!==me)return;const s=students[id];s.hist=(s.hist||[]).slice(-40);if(!saveDesde)saveDesde=Date.now();clearTimeout(saveT);saveT=setTimeout(flush,Date.now()-saveDesde>3000?0:700)}
+function flush(){clearTimeout(saveT);saveT=null;saveDesde=0;if(role!=='al'||!tok||!students[me])return saving;const e=estadoOf(students[me]),k=tok;saving=saving.then(()=>api('alumno_guardar',{p_token:k,p_estado:e})).catch(err=>{if(err.code!=='sesion_invalida')toast('No se pudo guardar tu avance. Revisá internet.')});return saving}
 addEventListener('pagehide',()=>{if(saveT)flush()});
 function addAlert(a){if(role==='al')api('alerta_crear',{p_token:tok,p_texto:a.texto}).catch(()=>{})}
 async function loadCursos(){const d=await api('docente_cursos',{p_token:tok});usuario=d.usuario;cursos={};d.cursos.forEach(c=>{cursos[c.id]=c})}
-async function loadCourse(cid){const d=await api('curso_panel',{p_token:tok,p_curso:cid});cursos[cid]={...cursos[cid],...d.curso};await usarGrado(cursos[cid]);cId=cid;setK('lumi-dcurso',cid);students={};d.alumnos.forEach(a=>{students[a.id]=fromRow(a,cid)});tareas={};d.tareas.forEach(t=>{tareas[t.id]=t});alerts=d.alertas}
+async function loadCourse(cid){const d=await api('curso_panel',{p_token:tok,p_curso:cid});cursos[cid]={...cursos[cid],...d.curso};AJ=AJn(d.ajustes);await usarGrado(cursos[cid]);cId=cid;setK('lumi-dcurso',cid);students={};d.alumnos.forEach(a=>{students[a.id]=fromRow(a,cid)});tareas={};d.tareas.forEach(t=>{tareas[t.id]=t});alerts=d.alertas}
 const weakPin=p=>/^(\d)\1{3}$|^1234$|^4321$/.test(p);
 const TURNOS=['Mañana','Tarde','Vespertino','Jornada completa'];
 const curLabel=(cid=cId)=>{const c=cursos[cid];if(!c)return '';return `${c.grado||4}° ${c.div} · ${c.turno==='Jornada completa'?'Jornada completa':'Turno '+c.turno.toLowerCase()}`};
 const sc=(s,c)=>(s.m||{})[c]||0;
 const prevG=(k,p)=>byC[p]&&byC[p].g<k.g;
-const unlocked=(s,k)=>k.g<GRADO||k.p.every(p=>prevG(k,p)||sc(s,p)>=60);
+const unlocked=(s,k)=>k.g<GRADO||k.p.every(p=>prevG(k,p)||pausada(p)||sc(s,p)>=60);
 // Repaso: habilidades del grado anterior en las que se apoya una habilidad que al alumno le cuesta.
 const intentos=(s,c)=>(s.hist||[]).filter(h=>h.sk===c&&h.tipo!=='diag').length;
 const repasos=(s,k)=>sc(s,k.c)<50&&intentos(s,k.c)>=3?k.p.filter(p=>prevG(k,p)&&sc(s,p)<60).map(p=>byC[p]):[];
-const avgS=(s,sub)=>{const l=SK.filter(k=>k.s===sub);if(!l.length)return 0;return Math.round(l.reduce((a,k)=>a+sc(s,k.c),0)/l.length)};
+const avgS=(s,sub)=>{const l=SK.filter(k=>k.s===sub&&!pausada(k.c));if(!l.length)return 0;return Math.round(l.reduce((a,k)=>a+sc(s,k.c),0)/l.length)};
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- Motor adaptativo ---------- */
 function nextSkill(s,sub){
- const pool=SK.filter(k=>(!sub||k.s===sub)&&unlocked(s,k));
+ const pool=SK.filter(k=>(!sub||k.s===sub)&&!pausada(k.c)&&unlocked(s,k));
  const rec=s.ultSk||[],nov=k=>!rec.includes(k.c);
  let weak=pool.filter(k=>sc(s,k.c)<80).sort((a,b)=>sc(s,a.c)-sc(s,b.c));
  if(weak.some(nov))weak=weak.filter(nov).concat(weak.filter(k=>!nov(k)));
  if(weak.length&&Math.random()>.2){const w=weak[R(0,Math.min(2,weak.length-1))],rp=repasos(s,w);return rp.length&&Math.random()<.4?pick(rp):w}
- const p2=pool.filter(nov),pp=p2.length?p2:pool;return pp[R(0,pp.length-1)]||SK.find(k=>k.s===sub);
+ const p2=pool.filter(nov),pp=p2.length?p2:pool;return pp[R(0,pp.length-1)]||SK.find(k=>k.s===sub&&!pausada(k.c))||SK.find(k=>k.s===sub);
 }
 function record(ok,code,hints,tipo){
  const s=students[me];s.m=s.m||{};const v=sc(s,code);
@@ -323,7 +327,7 @@ const $=s=>document.querySelector(s),main=$('#main'),nav=$('#nav'),chat=$('#chat
 let view='inicio',X=null,hint=0,history_=[];
 function navHTML(){
  app.classList.remove('gate');
- if(role==='doc'){app.classList.add('doc');nav.innerHTML=`<div class="logo">Pizarra <b>Lumi</b></div>${[['curso','Mi curso','Curso'],['material','Material y tareas','Tareas'],['textos','Textos para leer','Textos'],['mapa','Mapa de calor','Mapa'],['evaluaciones','Evaluaciones','Evaluar'],['alertas','Alertas','Alertas'],['fuentes','Fuentes','Fuentes']].map(([id,n,m])=>`<button data-go="${id}"><span class="lg">${n}</span><span class="sm">${m}</span></button>`).join('')}<div class="who">${esc(usuario)}<strong>${esc(curLabel())}</strong><button data-go="cursos">Mis cursos</button><br><button data-out>Cerrar sesión</button></div><button class="out" data-out>Salir</button>`;return}
+ if(role==='doc'){app.classList.add('doc');nav.innerHTML=`<div class="logo">Pizarra <b>Lumi</b></div>${[['curso','Mi curso','Curso'],['material','Material y tareas','Tareas'],['temas','Temas y ejercicios','Temas'],['cuentos','Cuentos','Cuentos'],['textos','Textos para leer','Textos'],['mapa','Mapa de calor','Mapa'],['evaluaciones','Evaluaciones','Evaluar'],['alertas','Alertas','Alertas'],['fuentes','Fuentes','Fuentes']].map(([id,n,m])=>`<button data-go="${id}"><span class="lg">${n}</span><span class="sm">${m}</span></button>`).join('')}<div class="who">${esc(usuario)}<strong>${esc(curLabel())}</strong><button data-go="cursos">Mis cursos</button><br><button data-out>Cerrar sesión</button></div><button class="out" data-out>Salir</button>`;return}
  app.classList.remove('doc');const s=students[me];
  nav.innerHTML=`<div class="logo">Pizarra <b>Lumi</b></div>${[['inicio','Inicio','#ffc531'],['mat','Matemática',SUB.mat.h],['len','Lengua',SUB.len.h],['ing','Inglés',SUB.ing.h]].filter(x=>x[0]==='inicio'||MATS.includes(x[0])).map(([id,n,c])=>`<button data-go="${id}"><span class="dot" style="background:${c}"></span>${n}</button>`).join('')}<div class="who">Hola<strong>${esc(s.nombre)}</strong><button data-out>Cerrar sesión</button></div><button class="out" data-out>Salir</button>`;
 }
@@ -394,7 +398,7 @@ function pinScreen(id){
 }
 async function enterStudent(){
  const d=await api('alumno_estado',{p_token:tok});
- await usarGrado(d.curso);me=d.alumno.id;cursos={[d.curso.id]:d.curso};cId=d.curso.id;students={[me]:fromRow(d.alumno)};tareas={};d.tareas.forEach(t=>{tareas[t.id]=t});
+ AJ=AJn(d.ajustes);await usarGrado(d.curso);me=d.alumno.id;cursos={[d.curso.id]:d.curso};cId=d.curso.id;students={[me]:fromRow(d.alumno)};tareas={};d.tareas.forEach(t=>{tareas[t.id]=t});
  await loadEvs();setK('lumi-curso',d.curso.codigo);role='al';navHTML();chat.innerHTML='';say(`¡Hola, ${students[me].nombre}! Soy Lumi. Si te trabás, preguntame.`,'t');go('inicio');
 }
 function cursoSetup(cid,first){
@@ -420,7 +424,7 @@ function misCursos(){
 const LUMI='<svg class="lumi" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="25" r="21" fill="#ffc531" stroke="#1d2340" stroke-width="2.5"/><circle cx="17" cy="22" r="4" fill="#1d2340"/><circle cx="31" cy="22" r="4" fill="#1d2340"/><circle cx="18.3" cy="20.6" r="1.3" fill="#fff"/><circle cx="32.3" cy="20.6" r="1.3" fill="#fff"/><path d="M16 31q8 7 16 0" stroke="#1d2340" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="11" cy="29" r="3" fill="#ff8a8d" opacity=".7"/><circle cx="37" cy="29" r="3" fill="#ff8a8d" opacity=".7"/><path d="M24 4v-3M20 5l-2-3M28 5l2-3" stroke="#1d2340" stroke-width="2.5" stroke-linecap="round"/></svg>';
 function confetti(){const c=['#ff5a5f','#ffc531','#2f6bff','#1fae6b','#7a4dff'];for(let i=0;i<24;i++){const e=document.createElement('i');e.className='conf';e.style.left=R(2,98)+'vw';e.style.background=c[i%5];e.style.animationDelay=(Math.random()*.4)+'s';document.body.append(e);setTimeout(()=>e.remove(),2000)}}
 function ring(p){return `<svg class="ring" viewBox="0 0 36 36" aria-label="${p}%"><circle cx="18" cy="18" r="15" fill="none" stroke="#1d2340" stroke-opacity=".15" stroke-width="5"/><circle cx="18" cy="18" r="15" fill="none" stroke="#1d2340" stroke-width="5" stroke-dasharray="${p*.942} 100" transform="rotate(-90 18 18)" stroke-linecap="round"/><text x="18" y="21" text-anchor="middle" font-size="9" font-weight="800" fill="#1d2340">${p}%</text></svg>`}
-function card(s,k){const v=sc(s,k.c),u=unlocked(s,k);const [l,c]=v>=80?['Dominada','var(--ok)']:u?[k.g<GRADO?'Repaso':'En práctica','var(--c)']:['Bloqueada','var(--soft)'];
+function card(s,k){const v=sc(s,k.c),pz=pausada(k.c),u=!pz&&unlocked(s,k);const [l,c]=pz?['Pausado por tu docente','var(--soft)']:v>=80?['Dominada','var(--ok)']:u?[k.g<GRADO?'Repaso':'En práctica','var(--c)']:['Bloqueada','var(--soft)'];
  return `<button class="sk ${u?'':'lock'}" style="--c:${SUB[k.s].c}" data-sk="${k.c}"><span class="code">${k.c}</span><span class="t">${k.n}</span><span class="pre">${k.g<GRADO?`Repaso de ${k.g}° grado`:k.p.length?[k.p.filter(p=>!prevG(k,p)).join(', '),k.p.filter(p=>prevG(k,p)).join(', ')].map((x,i)=>x&&(i?'Se apoya en: ':'Necesita: ')+x).filter(Boolean).join(' · '):'Sin requisitos previos'}</span><span class="bar"><i style="width:${v}%"></i></span><span class="state" style="color:${c}">${l} · ${v}%</span></button>`}
 const pendT=s=>Object.values(tareas).filter(t=>t.curso===s.curso&&!(s.tareas||{})[t.id]).sort((a,b)=>b.creada-a.creada);
 const tBanner=s=>pendT(s).map(t=>`<div class="task"><div><small>Tarea de tu docente</small><b>${esc(t.titulo)}</b><span>${t.items.length?t.items.length+' preguntas':'Lectura'}</span></div><button class="btn" style="--c:var(--coral)" data-tarea="${t.id}">Hacer la tarea</button></div>`).join('');
@@ -432,8 +436,8 @@ function home(){
  const next=nextSkill(s);
  const nf=(s.textos||[]).filter(t=>t.rev&&!t.visto);
  main.innerHTML=`${eBanner()}${tBanner(s)}<section class="hero">${LUMI}<div><span class="bubble">¡Qué bueno verte, ${esc(s.nombre)}!</span><h1>Hoy te propongo: ${esc(next.n)}</h1><p>Lo elegí según cómo te fue en tus últimas prácticas.</p><div class="row"><button class="btn" style="--c:#1d2340" data-go="${next.s}">Practicar ${SUB[next.s].n}</button></div></div>${ring(tot)}</section>${nf.map(t=>`<div class="fbk">Tu docente revisó tu texto de ${t.sk}: ${t.rev.ok?'¡bien logrado!':'para volver a intentar.'}${t.rev.c?' "'+esc(t.rev.c)+'"':''}</div>`).join('')}
- <h2>Tu avance por materia</h2><div class="grid">${MATS.map(k=>{const a=avgS(s,k);return `<button class="sk" style="--c:${SUB[k].c}" data-go="${k}"><span class="t" style="font-size:20px">${SUB[k].n}</span><span class="pre">${SK.filter(x=>x.s===k&&sc(s,x.c)>=80).length} de ${SK.filter(x=>x.s===k).length} habilidades dominadas</span><span class="bar"><i style="width:${a}%"></i></span><span class="state" style="color:${SUB[k].c}">${a}% del año</span></button>`}).join('')}</div>
- <h2>Para repasar</h2><div class="grid">${MATS.map(k=>SK.filter(x=>x.s===k&&unlocked(s,x)&&sc(s,x.c)<80).sort((a,b)=>sc(s,a.c)-sc(s,b.c))[0]).filter(Boolean).map(k=>card(s,k)).join('')}</div>${eNotas()}`;
+ <h2>Tu avance por materia</h2><div class="grid">${MATS.map(k=>{const a=avgS(s,k);return `<button class="sk" style="--c:${SUB[k].c}" data-go="${k}"><span class="t" style="font-size:20px">${SUB[k].n}</span><span class="pre">${SK.filter(x=>x.s===k&&!pausada(x.c)&&sc(s,x.c)>=80).length} de ${SK.filter(x=>x.s===k&&!pausada(x.c)).length} habilidades dominadas</span><span class="bar"><i style="width:${a}%"></i></span><span class="state" style="color:${SUB[k].c}">${a}% del año</span></button>`}).join('')}</div>
+ <h2>Para repasar</h2><div class="grid">${MATS.map(k=>SK.filter(x=>x.s===k&&!pausada(x.c)&&unlocked(s,x)&&sc(s,x.c)<80).sort((a,b)=>sc(s,a.c)-sc(s,b.c))[0]).filter(Boolean).map(k=>card(s,k)).join('')}</div>${eNotas()}`;
 }
 function seen(){const s=students[me];if(!s||!s.textos)return;let ch=0;s.textos.forEach(t=>{if(t.rev&&!t.visto){t.visto=1;ch=1}});if(ch)save(me)}
 let tq=null;
@@ -445,10 +449,11 @@ function drawT(){
  const T=tareas[tq.id],n=T.items.length;
  const mat=`${safeUrl(T.url)?`<a class="btn" style="--c:var(--ing);display:inline-flex;align-items:center;text-decoration:none" href="${esc(T.url)}" target="_blank" rel="noopener">Abrir el libro</a>`:''}${T.texto?`<details class="panel" style="margin-top:12px"><summary><b>Leer el texto${T.archivo?' ('+esc(T.archivo)+')':''}</b></summary><div class="text" style="white-space:pre-wrap;max-height:50vh;overflow:auto">${esc(T.texto)}</div></details>`:''}`;
  if(!n){main.innerHTML=`<h1>${esc(T.titulo)}</h1><p>Tarea de tu docente: leé el material y avisá cuando termines.</p>${mat}<div class="row"><button class="btn" data-tfin>Ya lo leí</button></div>`;return}
- if(tq.i>=n){const pc=Math.round(tq.ok/n*100);main.innerHTML=`<section class="hero">${LUMI}<div><span class="bubble">¡Terminaste!</span><h1>${tq.ok} de ${n} bien</h1><p>${pc>=70?'¡Muy buen trabajo!':'Seguí practicando: releé el material y vas a ver que sale.'} Tu docente ya ve tu resultado.</p><div class="row"><button class="btn" style="--c:#1d2340" data-go="inicio">Volver al inicio</button></div></div></section>`;return}
+ if(tq.i>=n){const nm=T.items.filter(x=>!x.dev).length,pc=nm?Math.round(tq.ok/nm*100):100;main.innerHTML=`<section class="hero">${LUMI}<div><span class="bubble">¡Terminaste!</span><h1>${nm?tq.ok+' de '+nm+' bien':'¡Listo!'}</h1><p>${pc>=70?'¡Muy buen trabajo!':'Seguí practicando: releé el material y vas a ver que sale.'} Tu docente ya ve tu resultado.</p><div class="row"><button class="btn" style="--c:#1d2340" data-go="inicio">Volver al inicio</button></div></div></section>`;return}
  X={...T.items.at(tq.i),sk:null};hint=0;tq.miss=false;
- main.innerHTML=`<h1>${esc(T.titulo)}</h1><p class="note">Tarea de tu docente · pregunta ${tq.i+1} de ${n}</p>${mat}<div class="prog">${T.items.map((_,i)=>`<i class="${i<tq.i?'d':''}"></i>`).join('')}</div>
- <div class="ex" style="--c:var(--coral)"><span class="kind">${esc(X.q)}</span>${X.text?`<div class="text">${esc(X.text)}</div>`:''}<div class="opts">${X.o.map((o,i)=>`<button data-ta="${i}">${esc(o)}</button>`).join('')}</div><div class="row"><button class="ghost" id="hint">Pedir una pista</button></div><div class="fb" id="fb" aria-live="polite"></div></div>`;
+ const mat2=T.cuento?`<details class="panel" style="margin-top:12px" open><summary><b>El cuento</b></summary><div class="text" style="white-space:pre-wrap;max-height:45vh;overflow:auto">${esc(T.texto)}</div></details>`:mat;
+ main.innerHTML=`<h1>${esc(T.titulo)}</h1><p class="note">${T.cuento?'Preguntas del cuento':'Tarea de tu docente'} · pregunta ${tq.i+1} de ${n}</p>${mat2}<div class="prog">${T.items.map((_,i)=>`<i class="${i<tq.i?'d':''}"></i>`).join('')}</div>
+ <div class="ex" style="--c:var(--coral)"><span class="kind">${X.dev?'Para escribir':'Elegí la respuesta'}</span>${X.text?`<div class="text">${esc(X.text)}</div>`:''}<h3>${esc(X.q)}</h3>${X.dev?'<textarea id="tdr" maxlength="1500" placeholder="Escribí tu respuesta acá…"></textarea><div class="row"><button class="btn" data-tdev>Enviar</button></div>':`<div class="opts">${X.o.map((o,i)=>`<button data-ta="${i}">${esc(o)}</button>`).join('')}</div>`}<div class="row"><button class="ghost" id="hint">Pedir una pista</button></div><div class="fb" id="fb" aria-live="polite"></div>${glosHTML(X)}</div>`;
  $('#hint').onclick=giveHint;
 }
 function ansT(i,b){
@@ -456,7 +461,7 @@ function ansT(i,b){
  if(i===X.a){X._done=1;b.classList.add('ok');if(!tq.miss)tq.ok++;fb.style.color='var(--ok)';fb.innerHTML='';const m=document.createElement('span');m.textContent=tq.miss?'¡Ahora sí! ':'¡Muy bien! ';fb.append(m);const nx=document.createElement('button');nx.className='btn';nx.textContent=tq.i+1<tareas[tq.id].items.length?'Siguiente':'Ver resultado';nx.dataset.tnext='1';fb.append(nx);if(!tq.miss)confetti()}
  else{b.classList.add('bad');tq.miss=true;fb.style.color='var(--coral)';fb.textContent='Casi. Probá otra opción: Lumi te deja una pista.';giveHint()}
 }
-function finT(){const s=students[me],T=tareas[tq.id];s.tareas=Object.assign({},s.tareas,{[tq.id]:{ok:tq.ok,total:T.items.length,t:Date.now()}});save(me);if(!T.items.length)confetti()}
+function finT(){const s=students[me],T=tareas[tq.id],r={ok:tq.ok,total:T.items.filter(x=>!x.dev).length,t:Date.now()};if(T.cuento)s.cuentos=Object.assign({},s.cuentos,{[T.cuento]:r});else s.tareas=Object.assign({},s.tareas,{[tq.id]:r});save(me);if(!T.items.length)confetti()}
 
 /* ---- Material: PDF, enlace o texto -> ejercicios sin IA ---- */
 const STOP=new Set('porque cuando donde desde hasta entre sobre también aunque mientras entonces después antes siempre nunca mucho muchos mucha muchas otros otras todos todas estaba estaban había habían tenía tenían ellos ellas nosotros quienes cuales estos estas aquel aquella puede pueden hacer sobre según tiene tienen fueron siendo cuando donde dentro fuera porque'.split(' '));
@@ -483,20 +488,29 @@ function material(){
  const n=CS().length,l=Object.values(tareas).filter(t=>t.curso===cId).sort((a,b)=>b.creada-a.creada);
  main.innerHTML=`<h1>Material y tareas</h1><p>Subí un PDF, pegá un texto o compartí el enlace de un libro. Pizarra Lumi arma preguntas de lectura y vocabulario; vos las revisás y se las mandás a todo el curso.</p>
  <form class="panel" id="mf"><label>Título de la tarea<br><input id="mt" required maxlength="80" placeholder="ej. Leyenda del ceibo" style="width:100%"></label>
- <div class="row">${[['pdf','Subir un PDF'],['link','Enlace a un libro'],['texto','Pegar un texto']].map(([v,t],i)=>`<label class="chip"><input type="radio" name="mk" value="${v}" ${i?'':'checked'}> ${t}</label>`).join('')}</div>
+ <div class="row">${[['pdf','Subir un PDF'],['link','Enlace a un libro'],['texto','Pegar un texto'],['banco','Con el banco de ejercicios'],['cuento','Con un cuento de la biblioteca']].map(([v,t],i)=>`<label class="chip"><input type="radio" name="mk" value="${v}" ${i?'':'checked'}> ${t}</label>`).join('')}</div>
  <div id="k-pdf" class="row"><input type="file" id="mpdf" accept="application/pdf"></div>
  <div id="k-link" hidden><input id="murl" type="url" placeholder="https://…" style="width:100%;margin-top:12px"></div>
+ <div id="k-banco" hidden><label>Materia<br><select id="tbM" style="width:100%">${MATS.map(m=>`<option value="${m}">${SUB[m].n}</option>`).join('')}</select></label><div id="tbSk" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:6px;margin-top:10px"></div><div class="row"><label>Cantidad <input id="tbN" type="number" min="1" max="20" value="8" style="width:80px"></label><label class="chip"><input type="checkbox" id="tbD" checked> Incluir consignas para escribir</label></div></div>
+ <div id="k-cuento" hidden><select id="tcS" style="width:100%;margin-top:12px"><option value="">Cargando cuentos…</option></select></div>
  <div id="k-tx" hidden><textarea id="mtx" placeholder="Pegá acá el texto (un cuento, un capítulo, una nota)…" style="margin-top:12px"></textarea></div>
  <p class="note" id="k-help">Lumi lee el PDF, elige oraciones y arma preguntas de "¿qué palabra falta?" y de verdadero o falso. Funciona con PDF de texto; uno escaneado como foto no se puede leer.</p>
  <div class="row"><button class="btn" id="mgen">Preparar la tarea</button></div><div class="fb" id="mfb" aria-live="polite"></div></form>
  <div id="prev"></div>
- <h2>Tareas enviadas</h2>${l.map(t=>{const done=CS().filter(([,s])=>(s.tareas||{})[t.id]);const pc=t.items.length&&done.length?Math.round(done.reduce((a,[,s])=>a+s.tareas[t.id].ok/s.tareas[t.id].total,0)/done.length*100):null;const pend=CS().map(x=>x[1]).filter(s=>!(s.tareas||{})[t.id]);
+ <h2>Tareas enviadas</h2>${l.map(t=>{const done=CS().filter(([,s])=>(s.tareas||{})[t.id]);const dn=done.filter(([,s])=>s.tareas[t.id].total);const pc=dn.length?Math.round(dn.reduce((a,[,s])=>a+s.tareas[t.id].ok/s.tareas[t.id].total,0)/dn.length*100):null;const pend=CS().map(x=>x[1]).filter(s=>!(s.tareas||{})[t.id]);
   return `<div class="tx"><div class="row" style="margin:0;justify-content:space-between"><div><b>${esc(t.titulo)}</b><small class="note" style="display:block;margin:0">${new Date(t.creada).toLocaleDateString('es-AR')} · ${t.items.length?t.items.length+' preguntas':'Lectura'}${t.archivo?' · '+esc(t.archivo):''}</small></div><button class="ghost" data-tdel="${t.id}">Borrar</button></div>
   <div class="bar" style="--c:var(--ok);margin:10px 0"><i style="width:${n?Math.round(done.length/n*100):0}%"></i></div><b>${done.length} de ${n}</b> la hicieron${pc!=null?` · promedio ${pc}% de respuestas bien`:''}
   ${pend.length?`<p class="note">Falta: ${pend.map(s=>esc(s.nombre)).join(', ')}</p>`:''}<div class="cf" id="tc-${t.id}" hidden></div></div>`}).join('')||'<p class="note">Todavía no mandaste tareas.</p>'}`;
  const kind=()=>main.querySelector('[name=mk]:checked').value;
- main.querySelectorAll('[name=mk]').forEach(r=>r.onchange=()=>{const k=kind();$('#k-pdf').hidden=k!=='pdf';$('#k-link').hidden=k!=='link';$('#k-tx').hidden=k==='pdf';$('#mtx').placeholder=k==='link'?'Opcional: pegá un fragmento del libro y Lumi arma preguntas sobre él…':'Pegá acá el texto (un cuento, un capítulo, una nota)…';$('#k-help').textContent=k==='link'?'Los alumnos ven un botón para abrir el libro. Si pegás un fragmento, Lumi arma preguntas; si no, podés escribir las tuyas o dejarla como lectura.':k==='pdf'?'Lumi lee el PDF, elige oraciones y arma preguntas de "¿qué palabra falta?" y de verdadero o falso. Funciona con PDF de texto; uno escaneado como foto no se puede leer.':'Lumi elige oraciones del texto y arma preguntas de "¿qué palabra falta?" y de verdadero o falso.'});
+ main.querySelectorAll('[name=mk]').forEach(r=>r.onchange=()=>{const k=kind();$('#k-pdf').hidden=k!=='pdf';$('#k-link').hidden=k!=='link';$('#k-tx').hidden=['pdf','banco','cuento'].includes(k);$('#k-banco').hidden=k!=='banco';$('#k-cuento').hidden=k!=='cuento';if(k==='banco'||k==='cuento'){$('#k-help').textContent=k==='banco'?'Lumi elige ejercicios del banco de las habilidades que marques, con sus pistas.':'Lumi usa el cuento y sus preguntas. Después podés sumar ideas de actividades.';return}$('#mtx').placeholder=k==='link'?'Opcional: pegá un fragmento del libro y Lumi arma preguntas sobre él…':'Pegá acá el texto (un cuento, un capítulo, una nota)…';$('#k-help').textContent=k==='link'?'Los alumnos ven un botón para abrir el libro. Si pegás un fragmento, Lumi arma preguntas; si no, podés escribir las tuyas o dejarla como lectura.':k==='pdf'?'Lumi lee el PDF, elige oraciones y arma preguntas de "¿qué palabra falta?" y de verdadero o falso. Funciona con PDF de texto; uno escaneado como foto no se puede leer.':'Lumi elige oraciones del texto y arma preguntas de "¿qué palabra falta?" y de verdadero o falso.'});
+ const tbs=()=>{$('#tbSk').innerHTML=SK.filter(k=>k.s===$('#tbM').value&&!pausada(k.c)).map(k=>`<label class="chip" style="font-weight:600"><input type="checkbox" value="${k.c}" checked> <span><b>${k.c}</b> ${esc(k.n)}</span></label>`).join('')};tbs();$('#tbM').onchange=tbs;
+ api('docente_cuentos',{p_token:tok,p_curso:cId}).then(l=>{cuentos=l;const S=$('#tcS');if(S)S.innerHTML=l.length?l.map(c=>`<option value="${c.id}">${esc(c.titulo)}</option>`).join(''):'<option value="">No hay cuentos en la biblioteca</option>'}).catch(()=>{});
  $('#mf').onsubmit=async e=>{e.preventDefault();const k=kind(),fb=$('#mfb');fb.style.color='var(--ink)';let tx='',arch='',url='';
+  if(k==='banco'){const sks=[...main.querySelectorAll('#tbSk input:checked')].map(x=>x.value),n=Math.max(1,Math.min(20,+$('#tbN').value||8)),dev=$('#tbD').checked;if(!sks.length){fb.style.color='var(--coral)';fb.textContent='Elegí al menos una habilidad.';return}
+   const tmp={vistos:[]},items=[];for(let i=0,t=0;items.length<n&&t<n*12;t++){const c=sks.at(i%sks.length);const x=item(c,tmp);const ky=keyOf(x);if(tmp.vistos.includes(ky)||(x.dev&&!dev))continue;tmp.vistos.push(ky);const y={q:x.q,h:x.h};if(x.text)y.text=x.text;if(x.dev)y.dev=1;else{y.o=x.o;y.a=x.a}items.push(y);i++}
+   fb.textContent=`Lumi eligió ${items.length} ejercicios del banco. Revisalos antes de enviar.`;draft={titulo:$('#mt').value.trim(),tipo:'banco',url:'',archivo:'',texto:'',items};drawDraft();return}
+  if(k==='cuento'){const c=cuentos.find(x=>x.id===$('#tcS').value);if(!c){fb.style.color='var(--coral)';fb.textContent='Primero subí un cuento en la sección Cuentos.';return}
+   const items=(c.preguntas&&c.preguntas.length?c.preguntas:genItems(c.texto)).slice(0,15);fb.textContent=`Tarea armada con "${c.titulo}". Podés sumar ideas de actividades abajo.`;draft={titulo:$('#mt').value.trim()||c.titulo,tipo:'texto',url:'',archivo:c.titulo,texto:c.texto.slice(0,15000),items};drawDraft();return}
   try{if(k==='pdf'){const f=$('#mpdf').files[0];if(!f){fb.textContent='Elegí un archivo PDF.';return}arch=f.name;tx=await pdfText(f,fb)}else{tx=$('#mtx').value;url=k==='link'?$('#murl').value.trim():''}}
   catch(err){fb.style.color='var(--coral)';fb.textContent='No pude leer ese PDF. Probá con otro o pegá el texto.';return}
   if(k==='link'&&!safeUrl(url)){fb.style.color='var(--coral)';fb.textContent='Pegá un enlace que empiece con https://';return}
@@ -507,16 +521,14 @@ function material(){
  if(draft)drawDraft();
 }
 function drawDraft(){
- const P=$('#prev');if(!P||!draft)return;const n=CS().length;
- P.innerHTML=`<h2>Revisá la tarea: ${esc(draft.titulo)}</h2>${draft.items.map((it,i)=>`<div class="tx"><div class="row" style="margin:0;justify-content:space-between"><b>${i+1}. ${esc(it.q)}</b><button class="ghost" data-rmq="${i}">Quitar</button></div>${it.text?`<blockquote>${esc(it.text)}</blockquote>`:''}<div class="row" style="margin-top:4px">${it.o.map((o,j)=>`<span class="opt ${j===it.a?'right':''}">${esc(o)}</span>`).join('')}</div></div>`).join('')}
- <form class="panel" id="mq"><b>Agregar una pregunta propia</b><input id="qq" required maxlength="200" placeholder="Pregunta" style="width:100%;margin:10px 0">
- <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">${[0,1,2,3].map(j=>`<label class="chip"><input type="radio" name="qa" value="${j}" ${j?'':'checked'} aria-label="Opción correcta"><input id="qo${j}" maxlength="80" placeholder="Opción ${j+1}${j?'':' (correcta)'}" ${j<2?'required':''} style="flex:1"></label>`).join('')}</div>
- <p class="note">Marcá con el círculo cuál es la correcta. Mínimo 2 opciones.</p><div class="row"><button class="ghost">Agregar pregunta</button></div></form>
+ const P=$('#prev');if(!P||!draft)return;const n=CS().length;const dw=draft.texto?dificiles(draft.texto).slice(0,10):[];
+ P.innerHTML=`<h2>Revisá la tarea: ${esc(draft.titulo||'(sin título)')}</h2>${draft.items.map((it,i)=>`<div class="tx"><div class="row" style="margin:0;justify-content:space-between"><b>${i+1}. ${esc(it.q)}${it.dev?' <small class="note" style="display:inline">· Para escribir</small>':''}</b><button class="ghost" data-rmq="${i}">Quitar</button></div>${it.text?`<blockquote>${esc(it.text)}</blockquote>`:''}${it.o?`<div class="row" style="margin-top:4px">${it.o.map((o,j)=>`<span class="opt ${j===it.a?'right':''}">${esc(o)}</span>`).join('')}</div>`:''}</div>`).join('')||'<p class="note">Todavía no hay preguntas: agregá ideas o preguntas propias.</p>'}
+ <div class="panel"><b>Ideas de actividades</b><p class="note" style="margin-top:4px">Tocá una idea para sumarla como consigna para escribir.</p><div class="row">${IDEAS.map((t,i)=>`<button type="button" class="ghost" data-tidea="${i}">${esc(t[0])}</button>`).join('')}${dw.length?'<button type="button" class="ghost" data-tvoc>Vocabulario del texto</button>':''}</div>
+ ${dw.length?`<p class="note">Palabras que pueden ser difíciles: ${dw.map(w=>`<button type="button" class="link" data-gw="${esc(w)}">${esc(w)}</button>`).join(' ')}. Tocá una para explicarla en el glosario.</p>`:''}${qForm('mq2')}</div>
  <div class="row" style="margin-top:16px"><button class="btn" style="--c:var(--coral)" data-send>Enviar a todo el curso (${n} alumno${n===1?'':'s'})</button><button class="ghost" data-dx>Descartar</button></div>`;
- main.querySelectorAll('[name=qa]').forEach(r=>r.onchange=()=>main.querySelectorAll('[id^=qo]').forEach((x,j)=>x.placeholder='Opción '+(j+1)+(String(j)===r.value?' (correcta)':'')));
- $('#mq').onsubmit=e=>{e.preventDefault();const os=[0,1,2,3].map(j=>$('#qo'+j).value.trim());const a=+main.querySelector('[name=qa]:checked').value;if(!os.at(a)){$('#qo'+a).focus();return}const keep=os.map((o,j)=>[o,j]).filter(x=>x[0]);draft.items.push({q:$('#qq').value.trim(),o:keep.map(x=>x[0]),a:keep.findIndex(x=>x[1]===a),h:['Volvé a leer el material.','Buscá la parte que habla de esto.','Descartá las opciones que seguro no son.']});drawDraft()};
+ bindQForm('mq2',it=>{draft.items.push(it);drawDraft()});
 }
-function diagStart(){view='diag';const s0=students[me];dq=DIAG.map(c=>{let x,n=0;do{x=item(c,s0);n++}while(x.dev&&n<20);if(x.dev){const b=BANK[c].filter(y=>!y.dev);x={...b.at(0),sk:c}}markSeen(s0,x);return x});di=0;dres={};diagQ()}
+function diagStart(){view='diag';const s0=students[me];dq=DIAG.filter(c=>!pausada(c)).map(c=>{let x,n=0;do{x=item(c,s0);n++}while(x.dev&&n<20);if(x.dev){const b=bancoDe(c).concat(BANK[c]||[]).filter(y=>!y.dev);x={...b.at(0),sk:c}}markSeen(s0,x);return x});di=0;dres={};diagQ()}
 function diagQ(){
  X=dq[di];hint=0;const k=byC[X.sk];
  main.innerHTML=`<h1>Diagnóstico</h1><div class="prog">${dq.map((_,i)=>`<i class="${i<di?'d':''}"></i>`).join('')}</div>
@@ -533,12 +545,13 @@ function diagAns(i){
  say(`¡Terminaste el diagnóstico! Respondiste bien ${n} de ${dq.length}. Ya armé tu camino de práctica.`,'t');
  go('inicio');
 }
-function subj(sub,code){
+function subj(sub,code,rep){
  const s=students[me];const k=code?byC[code]:nextSkill(s,sub);X=item(k.c,s);hint=0;markSeen(s,X);s.ultSk=[k.c].concat((s.ultSk||[]).filter(c=>c!==k.c)).slice(0,2);save(me);
  main.innerHTML=`<h1 style="color:${SUB[sub].h}">${SUB[sub].n}</h1>
- <div class="ex" style="--c:${SUB[sub].c}"><span class="kind">${kindOf(X)} · ${k.c} ${esc(k.n)}</span>${X.text?`<div class="text">${esc(X.text)}</div>`:''}<h3>${esc(X.q)}</h3>
+ <div class="ex" style="--c:${SUB[sub].c}"><span class="kind">${rep?'Repaso · ':''}${kindOf(X)} · ${k.c} ${esc(k.n)}</span>${X.text?`<div class="text">${esc(X.text)}</div>`:''}<h3>${esc(X.q)}</h3>
  ${X.dev?`<textarea id="resp" placeholder="Escribí tu respuesta acá…" maxlength="800"></textarea>`:`<div class="opts">${X.o.map((o,i)=>`<button data-op="${i}">${esc(o)}</button>`).join('')}</div>`}
- <div class="row">${X.dev?'<button class="btn" id="send">Enviar respuesta</button>':''}<button class="ghost" id="hint">Pedir una pista</button><button class="ghost" data-next="${sub}">Siguiente ejercicio</button></div><div class="fb" id="fb" aria-live="polite"></div></div>
+ <div class="row">${X.dev?'<button class="btn" id="send">Enviar respuesta</button>':''}<button class="ghost" id="hint">Pedir una pista</button><button class="ghost" data-next="${sub}">Siguiente ejercicio</button></div><div class="fb" id="fb" aria-live="polite"></div>${glosHTML(X)}</div>
+ <div class="row"><button class="btn" style="--c:${SUB[sub].c}" data-rep="${sub}">Repasar lo aprendido</button>${sub==='len'?'<button class="btn" style="--c:var(--len)" data-bib>Biblioteca de cuentos</button>':''}</div>
  ${(()=>{const rp=k.g===GRADO?repasos(s,k):[];return rp.length?`<div class="fbk">Lumi te propone repasar algo de ${rp[0].g}° grado que te va a ayudar con este tema.</div><div class="grid" style="margin-top:10px">${rp.map(x=>card(s,x)).join('')}</div>`:''})()}
  <h2>Mapa de habilidades de ${GRADO}° grado</h2><p class="note">Basado en el Diseño Curricular PBA 2018 y los NAP. Una habilidad se desbloquea cuando sus requisitos de este grado llegan a 60%. Las de grados anteriores siempre se pueden repasar.</p><div class="grid">${SK.filter(x=>x.s===sub).map(x=>card(s,x)).join('')}</div>`;
  $('#hint').onclick=giveHint;
@@ -656,6 +669,123 @@ function alumno(id){
  <h2>Actividad reciente</h2><div class="panel">${h.map(e=>`<div class="row" style="margin:4px 0"><span class="dot" style="background:${e.ok?'var(--ok)':'var(--coral)'}"></span>${new Date(e.t).toLocaleDateString('es-AR')} · ${e.sk} ${esc(byC[e.sk]?.n||'')} · ${e.ok?'bien':'a revisar'}${e.h?' (con pistas)':''}</div>`).join('')||'Sin actividad.'}</div>
  <h2>Habilidades de ${GRADO}° grado</h2><div class="grid">${SK.map(k=>card(s,k)).join('')}</div>
  ${(()=>{const pr=Object.keys(s.m||{}).map(c=>byC[c]).filter(k=>k&&k.g<GRADO);return pr.length?`<h2>Repasos de grados anteriores</h2><div class="grid">${pr.map(k=>card(s,k)).join('')}</div>`:''})()}`;
+}
+
+/* ---------- Ajustes del curso: temas pausados, ejercicios revisados y glosario ---------- */
+const AJn=a=>({pausadas:[],ocultos:[],editados:{},propios:{},glosario:[],sinGen:[],...(a&&typeof a==='object'?a:{})});
+let AJ=AJn();
+const pausada=c=>AJ.pausadas.includes(c);
+// Banco efectivo de una habilidad: sin los ocultos, con las ediciones de la docente y sus ejercicios propios.
+function bancoDe(code){
+ return (BANK[code]||[]).map(x=>{const k=keyOf({...x,sk:code});return AJ.editados[k]?{...AJ.editados[k],_k:k,_ed:1}:{...x,_k:k}}).filter(x=>!AJ.ocultos.includes(x._k))
+  .concat((AJ.propios[code]||[]).map(x=>({...x,_k:x.id,_pr:1})));
+}
+const usaGen=c=>!!GEN[c]&&!AJ.sinGen.includes(c);
+async function saveAJ(){const r=await api('curso_ajustes',{p_token:tok,p_curso:cId,p_ajustes:AJ});if(r&&r.error){toast(r.error==='muy_grande'?'Hay demasiados ajustes guardados. Quitá algunos ejercicios propios o ediciones.':'No se pudieron guardar los cambios.');return false}return true}
+// Glosario: palabras difíciles explicadas por la docente.
+const normW=w=>w.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+function glosDe(X){if(!X||!AJ.glosario.length)return [];const t=normW([X.text,X.q,...(X.o||[])].join(' '));return AJ.glosario.filter(([w])=>new RegExp('(^|[^a-zñ])'+normW(w).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'([^a-zñ]|$)').test(t))}
+const glosHTML=X=>{const g=glosDe(X);return g.length?`<div class="glos"><b>Palabras que te pueden ayudar</b>${g.map(([w,d])=>`<div><b>${esc(w)}:</b> ${esc(d)}</div>`).join('')}</div>`:''};
+const COMUNES=new Set('domingo miércoles diciembre noviembre septiembre setiembre octubre febrero kilómetros kilómetro centímetros centímetro ingredientes comunican comunicar construye construir materiales necesitan necesita encontraron encontrar escuchaba entonces pregunta preguntó respondió preparar trabajaban trabajaba habitantes animales mamíferos chocolate personas alrededor aprendizaje argentina argentino biblioteca bicicleta caminaba compañero compañera compañeros computadora cumpleaños desayuno diferentes entonces escribir escuchar escuelas finalmente importante información mariposa preguntas profesora respuesta siguiente siguientes solamente temperatura vacaciones ejercicio ejercicios explicación oraciones habilidad palabras personaje personajes'.split(' ').map(normW));
+// Palabras largas en minúscula (los nombres propios no) que no están en la lista de palabras comunes.
+const dificiles=t=>[...new Set((String(t).match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{9,}/g)||[]).filter(w=>/^[a-záéíóúüñ]/.test(w)))].filter(w=>!COMUNES.has(normW(w))&&!AJ.glosario.some(([g])=>normW(g)===normW(w)));
+const marcar=t=>{const d=dificiles(t);let h=esc(t);d.forEach(w=>{h=h.replace(new RegExp('(^|[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ])('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')(?![A-Za-zÁÉÍÓÚÜÑáéíóúüñ])','gi'),'$1<mark title="Palabra que puede ser difícil">$2</mark>')});return h};
+
+/* ---- Docente: Temas y ejercicios ---- */
+let temaSub='mat';
+function temas(){
+ if(!MATS.includes(temaSub))temaSub=MATS[0];
+ const l=SK.filter(k=>k.s===temaSub);
+ main.innerHTML=`<h1>Temas y ejercicios</h1><p>Pausá los temas que no vas a dar con este curso: los alumnos no los practican y no cuentan en su avance. Revisá los ejercicios de cada tema para ocultarlos, simplificarlos o agregar los tuyos.</p>
+ <div class="row">${MATS.map(m=>`<button class="${m===temaSub?'btn':'ghost'}" data-tsub="${m}">${SUB[m].n}</button>`).join('')}</div>
+ <div class="list">${l.map(k=>{const p=pausada(k.c),b=bancoDe(k.c);return `<div class="tx" style="${p?'opacity:.7':''}"><div class="row" style="margin:0;justify-content:space-between"><div><b>${k.c}</b> ${esc(k.n)}<small class="note" style="display:block;margin:0">${b.length} ejercicio${b.length===1?'':'s'} fijo${b.length===1?'':'s'}${usaGen(k.c)?' + ejercicios generados':GEN[k.c]?' · generados apagados':''}${(AJ.propios[k.c]||[]).length?' · '+AJ.propios[k.c].length+' propios':''}${p?' · <b style="color:var(--coral)">Pausado</b>':''}</small></div><div class="row" style="margin:0"><button class="ghost" data-trev="${k.c}">Revisar ejercicios</button><button class="${p?'btn':'ghost'}" data-tpau="${k.c}">${p?'Reanudar':'Pausar'}</button></div></div></div>`}).join('')}</div>
+ <h2>Glosario del curso</h2><p class="note">Las palabras que agregues aparecen explicadas debajo de cada ejercicio, tarea o cuento donde se usen.</p>
+ <form class="row" id="gloF"><input id="gloW" maxlength="40" placeholder="Palabra (ej. famélico)" required style="flex:1;min-width:140px"><input id="gloD" maxlength="160" placeholder="Explicación sencilla (ej. muy flaco por el hambre)" required style="flex:2;min-width:200px"><button class="btn">Agregar</button></form>
+ <div class="row">${AJ.glosario.map(([w,d],i)=>`<span class="chip"><b>${esc(w)}</b>: ${esc(d)} <button class="link" data-gdel="${i}" aria-label="Quitar ${esc(w)}">×</button></span>`).join('')||'<span class="note">Todavía no hay palabras.</span>'}</div>`;
+ $('#gloF').onsubmit=e=>{e.preventDefault();const w=$('#gloW').value.trim(),d=$('#gloD').value.trim();if(!w||!d)return;AJ.glosario=AJ.glosario.filter(([x])=>normW(x)!==normW(w)).concat([[w,d]]);busy($('#gloF .btn'),async()=>{if(await saveAJ())temas()})};
+}
+let temaCode=null,temaEdit=null;
+function temaRev(code){
+ temaCode=code;view='tema';const k=byC[code],b=bancoDe(code),ocultos=(BANK[code]||[]).map(x=>keyOf({...x,sk:code})).filter(x=>AJ.ocultos.includes(x));
+ const ej=GEN[code]?Array.from({length:3},()=>({...GEN[code](),sk:code})):[];
+ const vista=(x,acc)=>`<div class="tx" ${x._k&&temaEdit===x._k?'style="outline:4px solid var(--sun)"':''}><div class="row" style="margin:0;justify-content:space-between;align-items:flex-start"><b style="flex:1">${marcar(x.q)}${x.dev?' <small class="note" style="display:inline">· Para desarrollar</small>':''}${x._ed?' <small class="note" style="display:inline">· Editado por vos</small>':''}${x._pr?' <small class="note" style="display:inline">· Propio</small>':''}</b>${acc||''}</div>${x.text?`<blockquote>${marcar(x.text)}</blockquote>`:''}${x.o?`<div class="row" style="margin-top:4px">${x.o.map((o,j)=>`<span class="opt ${j===x.a?'right':''}">${marcar(o)}</span>`).join('')}</div>`:''}${x.h?`<small class="note">Pistas: ${x.h.map(esc).join(' · ')}</small>`:''}</div>`;
+ main.innerHTML=`<button class="ghost" data-go="temas">← Volver a temas</button><h1 style="margin-top:14px">${code} · ${esc(k.n)}</h1>
+ <p class="note">Las palabras <mark>marcadas</mark> pueden ser difíciles: tocá una para agregarla al glosario, o editá el ejercicio para simplificarlo. Los cambios valen solo para este curso.</p>
+ ${GEN[code]?`<div class="panel"><div class="row" style="margin:0;justify-content:space-between"><b>Ejercicios generados automáticamente</b><button class="${usaGen(code)?'ghost':'btn'}" data-tgen="${code}">${usaGen(code)?'Apagar los generados':'Volver a usarlos'}</button></div><p class="note">Lumi arma cada vez un ejercicio distinto con estos modelos. No se pueden editar uno por uno: si no te sirven, apagalos y usá los fijos y los tuyos.</p>${ej.map(x=>vista(x)).join('')}<div class="row"><button class="ghost" data-trev="${code}">Ver otros ejemplos</button></div></div>`:''}
+ <h2>Ejercicios fijos (${b.filter(x=>!x._pr).length})</h2>${b.filter(x=>!x._pr).map(x=>vista(x,`<span class="row" style="margin:0"><button class="ghost" data-ted="${x._k}">Editar</button><button class="ghost" data-toc="${x._k}">Ocultar</button></span>`)).join('')||'<p class="note">No hay ejercicios fijos visibles.</p>'}
+ ${ocultos.length?`<details class="panel"><summary><b>Ocultos (${ocultos.length})</b></summary>${(BANK[code]||[]).filter(x=>ocultos.includes(keyOf({...x,sk:code}))).map(x=>vista(x,`<button class="ghost" data-toc="${keyOf({...x,sk:code})}">Mostrar</button>`)).join('')}</details>`:''}
+ <h2>Tus ejercicios para este tema</h2>${(AJ.propios[code]||[]).map(x=>vista({...x,_k:x.id},`<span class="row" style="margin:0"><button class="ghost" data-ted="${x.id}">Editar</button><button class="ghost" data-tpx="${x.id}">Quitar</button></span>`)).join('')||'<p class="note">Todavía no agregaste ejercicios propios.</p>'}
+ <form class="panel" id="teF"><b id="teT">${temaEdit?'Editar el ejercicio':'Agregar un ejercicio propio'}</b><div class="row"><label class="chip"><input type="radio" name="tet" value="mc" checked> Opción múltiple</label><label class="chip"><input type="radio" name="tet" value="dev"> Para desarrollar</label></div>
+ <textarea id="teQ" required maxlength="400" placeholder="Consigna" style="min-height:60px"></textarea><textarea id="teX" maxlength="2000" placeholder="Texto para leer (opcional)" style="min-height:50px;margin-top:8px"></textarea>
+ <div id="teO" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:8px">${[0,1,2,3].map(j=>`<label class="chip"><input type="radio" name="tea" value="${j}" ${j?'':'checked'} aria-label="Opción correcta"><input id="teO${j}" maxlength="120" placeholder="Opción ${j+1}${j?'':' (correcta)'}" style="flex:1"></label>`).join('')}</div>
+ <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:8px">${[0,1,2].map(j=>`<input id="teH${j}" maxlength="160" placeholder="Pista ${j+1}${j?' (opcional)':''}">`).join('')}</div>
+ <div class="row"><button class="btn" style="--c:#12a594">${temaEdit?'Guardar cambios':'Agregar ejercicio'}</button>${temaEdit?`<button type="button" class="ghost" data-tcx>Cancelar</button>${AJ.editados[temaEdit]?`<button type="button" class="ghost" data-trs="${temaEdit}">Volver al original</button>`:''}`:''}</div><div class="fb" id="teE"></div></form>`;
+ const f=$('#teF'),tipo=()=>f.querySelector('[name=tet]:checked').value,upd=()=>{$('#teO').hidden=tipo()==='dev'};f.querySelectorAll('[name=tet]').forEach(r=>r.onchange=upd);
+ if(temaEdit){const x=b.find(y=>y._k===temaEdit)||(AJ.propios[code]||[]).find(y=>y.id===temaEdit);if(x){f.querySelector(`[name=tet][value=${x.dev?'dev':'mc'}]`).checked=true;upd();$('#teQ').value=x.q;$('#teX').value=x.text||'';[0,1,2,3].forEach(j=>{$('#teO'+j).value=(x.o||[])[j]||''});if(x.o)f.querySelector(`[name=tea][value="${x.a}"]`).checked=true;[0,1,2].forEach(j=>{$('#teH'+j).value=(x.h||[])[j]||''});f.scrollIntoView({behavior:'smooth'})}}
+ f.onsubmit=e=>{e.preventDefault();const E=$('#teE');E.style.color='var(--coral)';const x={q:$('#teQ').value.trim(),h:[0,1,2].map(j=>$('#teH'+j).value.trim()).filter(Boolean)};const tx=$('#teX').value.trim();if(tx)x.text=tx;
+  const GH=['Leé de nuevo la consigna con calma.','Buscá la parte del texto o del tema que habla de esto.','Descartá lo que seguro no es.'];for(const g of GH)if(x.h.length<3)x.h.push(g);
+  if(tipo()==='dev')x.dev=1;else{const os=[0,1,2,3].map(j=>$('#teO'+j).value.trim()),a=+f.querySelector('[name=tea]:checked').value;if(!os[a]){E.textContent='Escribí la opción correcta.';return}const keep=os.map((o,j)=>[o,j]).filter(y=>y[0]);if(keep.length<2||new Set(keep.map(y=>y[0])).size<keep.length){E.textContent='Hacen falta al menos 2 opciones distintas.';return}x.o=keep.map(y=>y[0]);x.a=keep.findIndex(y=>y[1]===a)}
+  const pr=AJ.propios[code]||[],ip=pr.findIndex(y=>y.id===temaEdit);
+  if(temaEdit&&ip>=0)pr[ip]={...x,id:temaEdit};else if(temaEdit)AJ.editados[temaEdit]=x;else{if(pr.length>=40){E.textContent='Podés agregar hasta 40 ejercicios por tema.';return}pr.push({...x,id:'t'+Date.now().toString(36)})}
+  AJ.propios[code]=pr;temaEdit=null;busy(f.querySelector('.btn'),async()=>{if(await saveAJ()){toast('Guardado.');temaRev(code)}})};
+}
+
+/* ---- Alumno: repaso dentro de la materia ---- */
+function repasoSkill(s,sub){
+ const ult=c=>{const h=(s.hist||[]).filter(x=>x.sk===c);return h.length?h.at(-1).t:0};
+ const c=SK.filter(k=>k.s===sub&&!pausada(k.c)&&unlocked(s,k)&&sc(s,k.c)>=60).sort((a,b)=>ult(a.c)-ult(b.c));
+ return c.length?c[R(0,Math.min(2,c.length-1))]:null;
+}
+
+/* ---- Biblioteca de cuentos ---- */
+let cuentos=[],cDraft=null;
+async function cuentosDoc(){
+ main.innerHTML='<h1>Cuentos</h1><p>Cargando…</p>';const [l]=await Promise.all([api('docente_cuentos',{p_token:tok,p_curso:cId}),loadCourse(cId)]);cuentos=l;if(view!=='cuentos')return;
+ const n=CS().length;
+ main.innerHTML=`<h1>Biblioteca de cuentos</h1><p>Subí cuentos, leyendas o capítulos para que tus alumnos los lean en Prácticas del Lenguaje. Lumi propone preguntas de comprensión (sin IA) y vos las revisás.</p>
+ <form class="panel" id="cuF"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px"><label>Título<br><input id="cuT" required maxlength="80" style="width:100%"></label><label>Autor (opcional)<br><input id="cuA" maxlength="60" style="width:100%"></label></div>
+ <div class="row"><input type="file" id="cuP" accept="application/pdf"></div><textarea id="cuX" maxlength="20000" placeholder="…o pegá acá el cuento" style="margin-top:8px"></textarea>
+ <div class="row"><button class="btn" style="--c:#12a594">Preparar el cuento</button></div><div class="fb" id="cuE"></div></form><div id="cuPrev"></div>
+ <h2>Cuentos del curso</h2>${cuentos.map(c=>{const l=CS().filter(([,s])=>(s.cuentos||{})[c.id]).length;return `<div class="tx"><div class="row" style="margin:0;justify-content:space-between"><div><b>${esc(c.titulo)}</b>${c.autor?' · '+esc(c.autor):''}<small class="note" style="display:block;margin:0">${c.palabras} palabras · ${c.n} preguntas · lo leyeron ${l} de ${n}</small></div><div class="row" style="margin:0"><button class="ghost" data-cutar="${c.id}">Armar tarea</button><button class="ghost" data-cued="${c.id}">Editar</button><button class="ghost" data-cudel="${c.id}">Borrar</button></div></div><div class="cf" id="cuc-${c.id}" hidden></div></div>`}).join('')||'<p class="note">Todavía no hay cuentos.</p>'}`;
+ $('#cuF').onsubmit=async e=>{e.preventDefault();const E=$('#cuE');E.style.color='var(--ink)';let tx=$('#cuX').value;const f=$('#cuP').files[0];
+  try{if(f)tx=await pdfText(f,E)}catch(err){E.style.color='var(--coral)';E.textContent='No pude leer ese PDF. Pegá el texto.';return}
+  tx=tx.trim();if(!tx){E.style.color='var(--coral)';E.textContent='Subí un PDF con texto o pegá el cuento.';return}
+  if(tx.length>20000){tx=tx.slice(0,20000);E.textContent='El cuento era muy largo: se guardan los primeros 20.000 caracteres.'}else E.textContent='';
+  cDraft={titulo:$('#cuT').value.trim()||(f?f.name.replace(/\.pdf$/i,''):''),autor:$('#cuA').value.trim(),texto:tx,preguntas:genItems(tx).slice(0,10)};drawCu()};
+ if(cDraft)drawCu();
+}
+function drawCu(){
+ const P=$('#cuPrev');if(!P||!cDraft)return;const d=cDraft,dw=dificiles(d.texto).slice(0,12);
+ P.innerHTML=`<h2>${d.id?'Editar':'Revisá'}: ${esc(d.titulo||'(sin título)')}</h2><details class="panel"><summary><b>Ver el texto</b> (${d.texto.split(/\s+/).length} palabras)</summary><div class="text" style="white-space:pre-wrap;max-height:40vh;overflow:auto">${marcar(d.texto)}</div></details>
+ ${dw.length?`<div class="fbk">Palabras que pueden ser difíciles: ${dw.map(w=>`<button type="button" class="link" data-gw="${esc(w)}">${esc(w)}</button>`).join(' ')}. Tocá una para explicarla en el glosario del curso.</div>`:''}
+ ${d.preguntas.map((it,i)=>`<div class="tx"><div class="row" style="margin:0;justify-content:space-between"><b>${i+1}. ${esc(it.q)}${it.dev?' <small class="note" style="display:inline">· Para desarrollar</small>':''}</b><button class="ghost" data-curm="${i}">Quitar</button></div>${it.text?`<blockquote>${esc(it.text)}</blockquote>`:''}${it.o?`<div class="row" style="margin-top:4px">${it.o.map((o,j)=>`<span class="opt ${j===it.a?'right':''}">${esc(o)}</span>`).join('')}</div>`:''}</div>`).join('')}
+ <div class="panel"><b>Agregar preguntas</b><div class="row">${IDEAS.map((t,i)=>`<button type="button" class="ghost" data-cuidea="${i}">${esc(t[0])}</button>`).join('')}</div>${qForm('cuq')}</div>
+ <div class="row"><button class="btn" style="--c:var(--coral)" data-cusave>Guardar en la biblioteca</button><button class="ghost" data-cux>Descartar</button></div><div class="fb" id="cuSE"></div>`;
+ bindQForm('cuq',it=>{d.preguntas.push(it);drawCu()});
+}
+// Ideas de actividades para cuentos y tareas (consignas para desarrollar)
+const IDEAS=[['Qué te gustó','¿Qué fue lo que más te gustó del texto? ¿Por qué?'],['Otro final','Cambiá el final de la historia en 4 o 5 oraciones.'],['Carta a un personaje','Escribí una carta a un personaje: contale qué pensás de lo que le pasó.'],['Describir al protagonista','Describí al personaje principal: cómo es, qué quiere y qué hace.'],['Otro título','Inventá otro título para el texto y explicá por qué lo elegiste.'],['Preguntas al autor','Escribí tres preguntas que le harías a quien escribió el texto.'],['Resumen','Contá con tus palabras de qué trata el texto en 4 oraciones.']];
+const ideaItem=(i,texto)=>({q:IDEAS[i][1],dev:1,h:['Releé el texto antes de escribir.','Planificá: ¿qué querés decir primero y qué después?','Revisá mayúsculas, puntos y que se entienda.']});
+const vocabItem=(texto)=>{const w=dificiles(texto).slice(0,5);return w.length?{q:`Buscá en el diccionario o preguntá qué significan estas palabras y escribí una oración con cada una: ${w.join(', ')}.`,dev:1,h:['Leé la oración del texto donde aparece cada palabra.','Pensá qué podría significar por el contexto.','Escribí una oración nueva con cada palabra.']}:null};
+// Formulario reutilizable para preguntas propias (opción múltiple o para desarrollar)
+const qForm=id=>`<form id="${id}" style="margin-top:10px"><div class="row" style="margin:0"><label class="chip"><input type="radio" name="${id}t" value="mc" checked> Opción múltiple</label><label class="chip"><input type="radio" name="${id}t" value="dev"> Para desarrollar</label></div><input id="${id}q" required maxlength="300" placeholder="Pregunta o consigna" style="width:100%;margin:10px 0"><div id="${id}o" class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">${[0,1,2,3].map(j=>`<label class="chip"><input type="radio" name="${id}a" value="${j}" ${j?'':'checked'} aria-label="Opción correcta"><input id="${id}o${j}" maxlength="120" placeholder="Opción ${j+1}${j?'':' (correcta)'}" style="flex:1"></label>`).join('')}</div><div class="row"><button class="ghost">Agregar pregunta</button></div><div class="fb" id="${id}e"></div></form>`;
+function bindQForm(id,add){const f=$('#'+id);if(!f)return;const tipo=()=>f.querySelector(`[name=${id}t]:checked`).value;f.querySelectorAll(`[name=${id}t]`).forEach(r=>r.onchange=()=>{$('#'+id+'o').hidden=tipo()==='dev'});
+ f.onsubmit=e=>{e.preventDefault();const q=$('#'+id+'q').value.trim(),E=$('#'+id+'e');E.style.color='var(--coral)';if(!q)return;const h=['Volvé a leer el material.','Buscá la parte que habla de esto.','Descartá las opciones que seguro no son.'];
+  if(tipo()==='dev')return add({q,dev:1,h:['Releé el texto antes de escribir.','Escribí oraciones completas.','Revisá mayúsculas y puntos.']});
+  const os=[0,1,2,3].map(j=>$('#'+id+'o'+j).value.trim()),a=+f.querySelector(`[name=${id}a]:checked`).value;if(!os[a]){E.textContent='Escribí la opción correcta.';return}const keep=os.map((o,j)=>[o,j]).filter(x=>x[0]);if(keep.length<2){E.textContent='Hacen falta al menos 2 opciones.';return}
+  add({q,o:keep.map(x=>x[0]),a:keep.findIndex(x=>x[1]===a),h})}}
+// Alumno: biblioteca
+async function biblioteca(){
+ view='biblio';main.innerHTML='<h1>Biblioteca</h1><p>Cargando…</p>';const l=await api('alumno_cuentos',{p_token:tok});if(view!=='biblio')return;const s=students[me];
+ main.innerHTML=`<button class="ghost" data-go="len">← Volver a Prácticas del Lenguaje</button><h1 style="margin-top:14px">Biblioteca de cuentos</h1><p>Los cuentos que eligió tu docente. Leelos con calma y después respondé las preguntas.</p>
+ <div class="grid">${l.map(c=>{const r=(s.cuentos||{})[c.id];return `<button class="sk" style="--c:var(--len)" data-cul="${c.id}"><span class="code">${r?'Leído ✓':'Nuevo'}</span><span class="t">${esc(c.titulo)}</span><span class="pre">${c.autor?esc(c.autor)+' · ':''}${c.palabras} palabras · ${c.n} preguntas</span>${r&&r.total?`<span class="state">${r.ok} de ${r.total} bien</span>`:''}</button>`}).join('')||'<p class="note">Tu docente todavía no subió cuentos.</p>'}</div>`;
+}
+async function leerCuento(id,btn){
+ const c=await busy(btn,()=>api('cuento_leer',{p_token:tok,p_cuento:id}));if(!c||c.error)return;view='cuento';
+ tareas['cu:'+id]={id:'cu:'+id,titulo:c.titulo,texto:c.texto,items:c.preguntas||[],cuento:id};
+ main.innerHTML=`<button class="ghost" data-bib>← Volver a la biblioteca</button><article class="panel" style="margin-top:14px;max-width:760px"><h1 style="margin-top:0">${esc(c.titulo)}</h1>${c.autor?`<p class="note">${esc(c.autor)}</p>`:''}<div style="white-space:pre-wrap;font-size:19px;line-height:1.7">${esc(c.texto)}</div></article>${glosHTML({text:c.texto})}
+ <div class="row">${(c.preguntas||[]).length?`<button class="btn" style="--c:var(--len)" data-tarea="cu:${id}">Responder las preguntas (${c.preguntas.length})</button>`:`<button class="btn" style="--c:var(--len)" data-cufin="${id}">Ya lo leí</button>`}</div>`;
+ window.scrollTo(0,0);
 }
 
 /* ---------- Evaluaciones ---------- */
@@ -803,7 +933,7 @@ function go(id){
  if(exam&&id!=='examen'){exFlush();clearInterval(exam.tick);exam=null;document.body.classList.remove('exam')}
  view=id;X=null;
  if(role==='doc'&&cId&&!nav.querySelector('[data-go]'))navHTML();
- if(role==='doc'){({curso,mapa,alertas,textos,fuentes,material,evaluaciones,cursos:misCursos}[id]||curso)()}
+ if(role==='doc'){({curso,mapa,alertas,textos,fuentes,material,evaluaciones,temas,cuentos:cuentosDoc,cursos:misCursos}[id]||curso)();const V={curso,mapa,alertas,textos};if(V[id]&&cId)loadCourse(cId).then(()=>{const a=document.activeElement;if(view===id&&!(a&&a.matches&&a.matches('input,textarea,select')))V[id]()}).catch(()=>{})}
  else if(!me)return login();
  else if(MATS.includes(id))subj(id);else{view='inicio';home();seen()}
  mark();window.scrollTo(0,0);
@@ -812,7 +942,7 @@ async function refresh(){
  if(document.hidden||!tok)return;const a=document.activeElement;if(a&&a.matches&&a.matches('input,textarea,select'))return;
  try{
   if(role==='doc'&&cId&&['curso','mapa','alertas','textos'].includes(view)){const v=view;await loadCourse(cId);if(view===v)go(v)}
-  else if(role==='al'&&view==='inicio'){const d=await api('alumno_estado',{p_token:tok});await loadEvs();tareas={};d.tareas.forEach(t=>{tareas[t.id]=t});const s=students[me],rs=d.alumno.estado.textos||[];(s.textos||[]).forEach(t=>{const r=rs.find(x=>x.t===t.t);if(r&&r.rev&&!t.rev)t.rev=r.rev});if(view==='inicio')home()}
+  else if(role==='al'&&view==='inicio'){const d=await api('alumno_estado',{p_token:tok});AJ=AJn(d.ajustes);await loadEvs();tareas={};d.tareas.forEach(t=>{tareas[t.id]=t});const s=students[me],rs=d.alumno.estado.textos||[];(s.textos||[]).forEach(t=>{const r=rs.find(x=>x.t===t.t);if(r&&r.rev&&!t.rev)t.rev=r.rev});if(view==='inicio')home()}
  }catch(e){}
 }
 setInterval(refresh,60000);
@@ -820,6 +950,34 @@ document.addEventListener('click',e=>{
  const t=e.target.closest('button');if(!t)return;const d=t.dataset;
  if(d.go)go(d.go);
 
+ else if(d.tsub){temaSub=d.tsub;temas()}
+ else if(d.trev){temaEdit=null;temaRev(d.trev)}
+ else if(d.tpau){const c=d.tpau;AJ.pausadas=pausada(c)?AJ.pausadas.filter(x=>x!==c):AJ.pausadas.concat([c]);busy(t,async()=>{if(await saveAJ()){toast(pausada(c)?'Tema pausado: los alumnos no lo practican.':'Tema reanudado.');temas()}})}
+ else if(d.tgen){const c=d.tgen;AJ.sinGen=usaGen(c)?AJ.sinGen.concat([c]):AJ.sinGen.filter(x=>x!==c);busy(t,async()=>{if(await saveAJ())temaRev(c)})}
+ else if(d.toc){const k=d.toc;AJ.ocultos=AJ.ocultos.includes(k)?AJ.ocultos.filter(x=>x!==k):AJ.ocultos.concat([k]);if(!bancoDe(temaCode).length&&!usaGen(temaCode)){AJ.ocultos=AJ.ocultos.filter(x=>x!==k);toast('No podés dejar el tema sin ejercicios: agregá uno propio primero.');return}busy(t,async()=>{if(await saveAJ())temaRev(temaCode)})}
+ else if(d.ted){temaEdit=d.ted;temaRev(temaCode)}
+ else if(t.hasAttribute('data-tcx')){temaEdit=null;temaRev(temaCode)}
+ else if(d.trs){delete AJ.editados[d.trs];temaEdit=null;busy(t,async()=>{if(await saveAJ())temaRev(temaCode)})}
+ else if(d.tpx){AJ.propios[temaCode]=(AJ.propios[temaCode]||[]).filter(x=>x.id!==d.tpx);busy(t,async()=>{if(await saveAJ())temaRev(temaCode)})}
+ else if(d.gw!=null){const w=d.gw,def=prompt(`¿Cómo le explicarías "${w}" a tus alumnos? (una frase corta)`);if(def&&def.trim()){AJ.glosario=AJ.glosario.concat([[w,def.trim().slice(0,160)]]);busy(t,async()=>{if(await saveAJ()){toast('Agregada al glosario.');if(view==='tema')temaRev(temaCode);else if(view==='cuentos')drawCu();else if(view==='material')drawDraft()}})}}
+ else if(d.gdel!=null){AJ.glosario.splice(+d.gdel,1);busy(t,async()=>{if(await saveAJ())temas()})}
+ else if(d.cued){const c=cuentos.find(x=>x.id===d.cued);cDraft={id:c.id,titulo:c.titulo,autor:c.autor,texto:c.texto,preguntas:JSON.parse(JSON.stringify(c.preguntas||[]))};drawCu();$('#cuPrev').scrollIntoView({behavior:'smooth'})}
+ else if(d.cudel){const b=$('#cuc-'+d.cudel);b.hidden=false;b.innerHTML=`<b>¿Borrar este cuento?</b> Los alumnos dejan de verlo.<div class="row"><button class="btn" style="--c:var(--coral)" data-cudok="${d.cudel}">Sí, borrar</button><button class="ghost" data-cudx="${d.cudel}">Cancelar</button></div>`}
+ else if(d.cudok)busy(t,async()=>{await api('cuento_borrar',{p_token:tok,p_cuento:d.cudok});if(cDraft&&cDraft.id===d.cudok)cDraft=null;cuentosDoc()});
+ else if(d.cudx)$('#cuc-'+d.cudx).hidden=true;
+ else if(d.cutar){const c=cuentos.find(x=>x.id===d.cutar);draft={titulo:c.titulo,tipo:'texto',url:'',archivo:c.titulo,texto:c.texto.slice(0,15000),items:JSON.parse(JSON.stringify(c.preguntas||[]))};go('material')}
+ else if(d.curm!=null){cDraft.preguntas.splice(+d.curm,1);drawCu()}
+ else if(d.cuidea!=null){cDraft.preguntas.push(ideaItem(+d.cuidea));drawCu()}
+ else if(t.hasAttribute('data-cusave')){const E=$('#cuSE');E.style.color='var(--coral)';if(!cDraft.titulo){cDraft.titulo=($('#cuT').value||'').trim()}if(!cDraft.titulo){E.textContent='Escribí el título arriba.';$('#cuT').focus();return}
+  busy(t,async()=>{const r=await api('cuento_guardar',{p_token:tok,p_curso:cId,p_id:cDraft.id||null,p_titulo:cDraft.titulo,p_autor:cDraft.autor||'',p_texto:cDraft.texto,p_preguntas:cDraft.preguntas});if(r.error){E.textContent={muy_largo:'El cuento es demasiado largo (máximo 20.000 caracteres).',preguntas:'Puede tener hasta 30 preguntas.',demasiados:'Llegaste al máximo de 50 cuentos.',incompleto:'Falta el título o el texto.'}[r.error]||'No se pudo guardar.';return}cDraft=null;toast('Cuento guardado en la biblioteca.');cuentosDoc()})}
+ else if(t.hasAttribute('data-cux')){cDraft=null;cuentosDoc()}
+ else if(t.hasAttribute('data-bib'))biblioteca();
+ else if(d.cul)leerCuento(d.cul,t);
+ else if(d.cufin){tareas['cu:'+d.cufin]=tareas['cu:'+d.cufin]||{items:[],cuento:d.cufin};tq={id:'cu:'+d.cufin,i:0,ok:0};finT();toast('¡Muy bien! Tu docente ve que lo leíste.');biblioteca()}
+ else if(d.rep){const s=students[me],k=repasoSkill(s,d.rep);if(!k){openT();say('Todavía no tenés temas para repasar en esta materia. Cuando llegues a 60% en alguno, vas a poder repasarlo acá.','t')}else{view=d.rep;subj(d.rep,k.c,true);mark()}}
+ else if(t.hasAttribute('data-tdev')){const v=($('#tdr').value||'').trim(),fb=$('#fb');if(v.length<8){fb.style.color='var(--coral)';fb.textContent='Escribí un poco más.';return}if(RISK.test(v))riskAlert('una respuesta de tarea');const s=students[me],T=tareas[tq.id];s.textos=(s.textos||[]).slice(-9);s.textos.push({t:Date.now(),sk:T.cuento?'Cuento':'Tarea',q:T.titulo+': '+X.q,txt:v});save(me);tq.i++;if(tq.i>=T.items.length)finT();drawT()}
+ else if(d.tidea!=null){draft.items.push(ideaItem(+d.tidea));drawDraft()}
+ else if(t.hasAttribute('data-tvoc')){const it=vocabItem(draft.texto);if(it){draft.items.push(it);drawDraft()}}
  else if(d.evres)busy(t,()=>evResultados(d.evres));
  else if(d.eved){const e=evs.find(x=>x.id===d.eved);if(e){evDraft={id:e.id,titulo:e.titulo,materia:e.materia,preguntas:JSON.parse(JSON.stringify(e.preguntas)),abre:toInput(e.abre),cierra:toInput(e.cierra),minutos:e.minutos||'',mezclar:e.mezclar,publicada:e.publicada,entregas:e.entregas,abre0:e.abre,minutos0:e.minutos,mezclar0:e.mezclar};drawEv();$('#evPrev').scrollIntoView({behavior:'smooth'})}}
  else if(d.evdel){const b=$('#evc-'+d.evdel);b.hidden=false;b.innerHTML=`<b>¿Borrar esta evaluación?</b> Se borran también las entregas y las notas. No se puede deshacer.<div class="row"><button class="btn" style="--c:var(--coral)" data-evdok="${d.evdel}">Sí, borrar</button><button class="ghost" data-evdx="${d.evdel}">Cancelar</button></div>`}
@@ -854,7 +1012,7 @@ document.addEventListener('click',e=>{
  else if(t.hasAttribute('data-tfin')){finT();go('inicio')}
  else if(d.rmq!=null){draft.items.splice(+d.rmq,1);drawDraft()}
  else if(t.hasAttribute('data-dx')){draft=null;material()}
- else if(t.hasAttribute('data-send')){if(!draft.titulo){$('#mt').focus();return}busy(t,async()=>{const r=await api('tarea_crear',{p_token:tok,p_curso:cId,p_titulo:draft.titulo,p_datos:{tipo:draft.tipo,url:draft.url,archivo:draft.archivo,texto:draft.texto,items:draft.items}});if(r.error){toast('La tarea es demasiado grande. Quitá algunas preguntas o usá un texto más corto.');return}tareas[r.id]=r;draft=null;material();confetti()})}
+ else if(t.hasAttribute('data-send')){if(!draft.titulo){draft.titulo=($('#mt').value||'').trim()}if(!draft.titulo){$('#mt').focus();toast('Escribí el título de la tarea arriba.');return}if(!draft.items.length&&!draft.texto&&!draft.url){toast('Agregá al menos una pregunta o actividad.');return}busy(t,async()=>{const r=await api('tarea_crear',{p_token:tok,p_curso:cId,p_titulo:draft.titulo,p_datos:{tipo:draft.tipo,url:draft.url,archivo:draft.archivo,texto:draft.texto,items:draft.items}});if(r.error){toast('La tarea es demasiado grande. Quitá algunas preguntas o usá un texto más corto.');return}tareas[r.id]=r;draft=null;material();confetti()})}
  else if(d.tdel){const b=$('#tc-'+d.tdel);b.hidden=false;b.innerHTML=`<b>¿Borrar esta tarea?</b> Desaparece para todos los alumnos.<div class="row"><button class="btn" style="--c:var(--coral)" data-tdok="${d.tdel}">Sí, borrar</button><button class="ghost" data-tcx="${d.tdel}">Cancelar</button></div>`}
  else if(d.tdok)busy(t,async()=>{await api('tarea_borrar',{p_token:tok,p_tarea:d.tdok});delete tareas[d.tdok];material()});
  else if(d.tcx){$('#tc-'+d.tcx).hidden=true}
@@ -872,6 +1030,7 @@ document.addEventListener('click',e=>{
  else if(d.next)subj(d.next);
  else if(d.al){view='alumno';alumno(d.al)}
  else if(d.rv){const [id,i,ok]=d.rv.split(':');const s=students[id],tx=s.textos[+i],c=(($('#c-'+id+'-'+i)||{}).value||'').trim();busy(t,async()=>{await api('texto_revisar',{p_token:tok,p_alumno:id,p_t:tx.t,p_ok:ok==='1',p_comentario:c});tx.rev={ok:ok==='1',c,t:Date.now()};textos()})}
+ else if(d.sk&&role==='al'&&pausada(d.sk)){openT();say('Tu docente pausó ese tema por ahora. ¡Seguí con los otros!','t')}
  else if(d.sk&&role==='al'){const k=byC[d.sk];if(unlocked(students[me],k)){view=k.s;subj(k.s,k.c);mark()}else{openT();say(`"${k.n}" se desbloquea cuando llegues a 60% en ${k.p.filter(p=>!prevG(k,p)).join(' y ')}.`,'t')}}
 });
 
