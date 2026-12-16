@@ -30,7 +30,25 @@ LUMI.contenido(4,'mat',({R,pick,mix,fmt,mc,near,enNum,nOr})=>({
   if(v===2){const k=R(2,6);return mc(`Una bolsa de harina pesa ${k} kilos. ¿Cuántos gramos son?`,k*1000,[k*100,k*10,k*1000+100],['¿Cuántos gramos tiene un kilo?','1 kilo = 1.000 gramos.','Multiplicá los kilos por 1.000.'])}
   const w=R(2,6);return mc(`Faltan ${w} semanas para las vacaciones. ¿Cuántos días son?`,w*7,[w*5,w*10,w*7+1],['¿Cuántos días tiene una semana?','Una semana tiene 7 días.','Multiplicá las semanas por 7.'])}},
  banco:{
+  '4-MAT-10':[
+   {"q":"¿Cuántos minutos son media hora?","o":["30","50","15","60"],"a":0,"h":["Una hora tiene 60 minutos.","Media es la mitad.","60 ÷ 2."]},
+   {"q":"¿Cuántos meses tiene un año?","o":["10","12","7","52"],"a":1,"h":["Contá de enero a diciembre.","52 son las semanas.","Son una docena."]},
+   {"q":"Un balde tiene 10 litros. ¿Cuántos vasos de medio litro se llenan?","o":["5","10","20","2"],"a":2,"h":["Con 1 litro se llenan 2 vasos de medio litro.","10 litros…","10 × 2."]},
+   {"q":"¿Qué es más largo: 1 metro o 90 centímetros?","o":["1 metro","90 centímetros","Son iguales","No se puede saber"],"a":0,"h":["1 metro = 100 centímetros.","Compará 100 con 90.","El que tiene más centímetros es más largo."]},
+   {"q":"¿Cuántos gramos son medio kilo?","o":["500","50","5.000","100"],"a":0,"h":["1 kilo = 1.000 gramos.","Medio es la mitad.","1.000 ÷ 2."]},
+   {"q":"Si la película empieza a las 15:30 y dura 2 horas, ¿a qué hora termina?","o":["17:30","16:30","18:00","17:00"],"a":0,"h":["Sumá 2 horas a las 15:30.","Los minutos no cambian.","15 + 2 = 17."]},
+   {"q":"¿Cuántos días tiene una quincena?","o":["7","15","30","14"],"a":1,"h":["La palabra lo dice.","Quince.","Es medio mes, más o menos."]}],
   '4-MAT-09':[
+   {"q":"¿Cuántas caras tiene un prisma de base triangular?","o":["3","5","6","4"],"a":1,"h":["Contá las dos bases triangulares.","Después las caras de los costados.","Hay tantas caras laterales como lados tiene la base."]},
+   {"q":"¿Qué figura tiene 5 lados?","o":["Hexágono","Pentágono","Cuadrado","Octógono"],"a":1,"h":["\"Penta\" quiere decir cinco.","Hexa es seis y octo es ocho.","El escudo de algunos clubes tiene esta forma."]},
+   {"q":"Un rectángulo tiene…","o":["4 lados iguales","2 pares de lados iguales y 4 ángulos rectos","3 lados","Ningún ángulo recto"],"a":1,"h":["Pensá en la forma de una puerta.","Los lados opuestos miden lo mismo.","Sus esquinas son rectas."]},
+   {"q":"¿Qué instrumento sirve para trazar una circunferencia?","o":["Regla","Compás","Escuadra","Transportador"],"a":1,"h":["Tiene una punta fija y otra que gira.","La regla sirve para líneas rectas.","Empieza con c."]},
+   {"q":"¿Cuántas aristas tiene un cubo?","o":["6","8","12","4"],"a":2,"h":["Las aristas son los bordes donde se juntan dos caras.","Contá las de arriba, las de abajo y las verticales.","4 + 4 + 4."]},
+   {"q":"¿Cuántos vértices tiene un cubo?","o":["6","8","12","4"],"a":1,"h":["Los vértices son las puntas.","Contá las de arriba y las de abajo.","4 arriba y 4 abajo."]},
+   {"q":"Un triángulo que tiene dos lados iguales se llama…","o":["Equilátero","Isósceles","Escaleno","Cuadrado"],"a":1,"h":["Equilátero tiene los tres iguales.","Escaleno no tiene lados iguales.","El que tiene solo dos iguales es…"]},
+   {"q":"El segmento que pasa por el centro de la circunferencia y va de un lado al otro es…","o":["El radio","El diámetro","La cuerda más corta","El arco"],"a":1,"h":["Cruza toda la circunferencia.","Pasa por el centro.","Mide dos radios."]},
+   {"q":"¿Qué cuerpo tiene una base y termina en punta?","o":["Cilindro","Pirámide","Cubo","Prisma"],"a":1,"h":["Pensá en las pirámides de Egipto.","El cubo no tiene punta.","Las caras laterales son triángulos."]},
+   {"q":"Si un cuadrado tiene un lado de 6 cm, ¿cuánto miden sus otros lados?","o":["3 cm","6 cm","12 cm","24 cm"],"a":1,"h":["El cuadrado tiene todos sus lados iguales.","No hace falta calcular.","Si uno mide 6, todos miden…"]},
    {"q":"¿Cuántos vértices (puntas) tiene un triángulo?","o":["2","3","4","6"],"a":1,"h":["Los vértices son las puntas donde se juntan dos lados.","Dibujá un triángulo y marcá las puntas.","Tiene tantos vértices como lados."]},
    {"q":"Un ángulo recto mide…","o":["45°","90°","180°","360°"],"a":1,"h":["Es el ángulo de la esquina de una hoja.","Una vuelta entera son 360°.","Un ángulo recto es un cuarto de vuelta."]},
    {"q":"¿Qué figura tiene 4 lados iguales y 4 ángulos rectos?","o":["Rectángulo","Cuadrado","Rombo","Trapecio"],"a":1,"h":["Pensá en las dos condiciones: lados iguales y ángulos rectos.","El rectángulo tiene ángulos rectos, pero ¿sus lados son todos iguales?","El rombo tiene lados iguales, pero ¿ángulos rectos?"]},

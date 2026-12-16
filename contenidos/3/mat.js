@@ -44,7 +44,24 @@ LUMI.contenido(3,'mat',({R,pick,mix,fmt,mc,near})=>{
    if(v===2){return mc(`¿Con qué unidad conviene medir ${pick(['el largo de un lápiz','el ancho de una goma','el largo de un cuaderno'])}?`,'Centímetros',['Metros','Kilómetros','Litros'],['Pensá si es algo chico o grande.','Los metros sirven para cosas grandes, como un patio.','Los litros miden líquidos, no largos.'])}
    const l=R(2,6);return mc(`Una jarra tiene ${l} litros de jugo. Si se sirven vasos de medio litro, ¿cuántos vasos se llenan?`,l*2,[l,l+2,l*4],['Con 1 litro se llenan 2 vasos de medio litro.',`Entonces con ${l} litros…`,'Multiplicá los litros por 2.'])}},
  banco:{
+  '3-MAT-08':[
+   {"q":"¿Qué conviene usar para medir el largo del aula?","o":["Una regla de 15 cm","Un metro","Una balanza","Un reloj"],"a":1,"h":["El aula es grande.","La regla chica tardaría mucho.","La balanza mide peso."]},
+   {"q":"¿Qué pesa más: 1 kilo de algodón o 1 kilo de piedras?","o":["El de piedras","El de algodón","Pesan lo mismo","No se sabe"],"a":2,"h":["Fijate cuánto dice cada uno.","Los dos son 1 kilo.","Ocupan distinto lugar, pero pesan igual."]},
+   {"q":"¿Cuántos días tiene una semana?","o":["5","7","10","30"],"a":1,"h":["Contá de lunes a domingo.","Lunes, martes, miércoles…","Son siete."]},
+   {"q":"Si son las 10 en punto, ¿qué hora será en una hora?","o":["9","11","12","10 y media"],"a":1,"h":["Una hora más.","10 + 1.","La aguja chica avanza un número."]},
+   {"q":"¿Con qué se mide la leche de una botella?","o":["Con litros","Con metros","Con kilos","Con horas"],"a":0,"h":["La leche es un líquido.","Los líquidos se miden en litros.","Los metros miden largos."]},
+   {"q":"¿Qué mes viene después de marzo?","o":["Febrero","Abril","Mayo","Enero"],"a":1,"h":["Recitá los meses en orden.","Enero, febrero, marzo…","El siguiente es…"]}],
   '3-MAT-09':[
+   {"q":"¿Qué cuerpo tiene forma de cucurucho de helado?","o":["Cono","Cubo","Cilindro","Esfera"],"a":0,"h":["Tiene una base redonda y una punta.","El cubo tiene caras cuadradas.","Empieza con c."]},
+   {"q":"¿Cuántos lados tiene un rectángulo?","o":["3","4","5","6"],"a":1,"h":["Pensá en una hoja de cuaderno.","Contá los bordes.","Dos largos y dos cortos."]},
+   {"q":"¿Qué figura no tiene lados rectos ni esquinas?","o":["Cuadrado","Círculo","Triángulo","Rectángulo"],"a":1,"h":["Pensá en una moneda.","Es redonda.","No tiene puntas."]},
+   {"q":"Una caja de zapatos tiene forma de…","o":["Prisma (como un ladrillo)","Esfera","Cono","Pirámide"],"a":0,"h":["Tiene caras rectangulares.","No es redonda.","Se parece a un ladrillo."]},
+   {"q":"¿Cuántas esquinas (vértices) tiene un triángulo?","o":["2","3","4","5"],"a":1,"h":["Las esquinas son las puntas.","Tiene tantas esquinas como lados.","Tri = tres."]},
+   {"q":"¿Qué cuerpo puede rodar en cualquier dirección?","o":["Cubo","Esfera","Pirámide","Prisma"],"a":1,"h":["Pensá en una pelota.","No tiene caras planas.","Es redonda por todos lados."]},
+   {"q":"Si juntamos dos triángulos iguales por su lado más largo, podemos formar un…","o":["Círculo","Rectángulo o cuadrado","Hexágono","Cono"],"a":1,"h":["Probá con dos escuadras.","Se forma una figura de 4 lados.","Tiene esquinas rectas."]},
+   {"q":"¿Cuál de estos objetos tiene forma de cilindro?","o":["Un dado","Un tubo de papas fritas","Una pelota","Un sombrero de cumpleaños"],"a":1,"h":["El cilindro tiene dos caras redondas iguales.","Puede rodar acostado.","Pensá en una lata."]},
+   {"q":"¿Cuántas caras tiene una pirámide de base cuadrada?","o":["4","5","6","8"],"a":1,"h":["Contá la base.","Después contá los triángulos de los costados.","1 + 4."]},
+   {"q":"¿Qué figura forman las caras de un cubo?","o":["Triángulos","Cuadrados","Círculos","Rectángulos alargados"],"a":1,"h":["Pensá en un dado.","Todas sus caras son iguales.","Tienen 4 lados iguales."]},
    {q:'¿Qué figura tiene 3 lados?',o:['Cuadrado','Triángulo','Círculo','Rectángulo'],a:1,h:['Contá los lados de cada figura.','"Tri" quiere decir tres.','El círculo no tiene lados rectos.']},
    {q:'¿Cuántos lados tiene un cuadrado?',o:['3','4','5','6'],a:1,h:['Dibujalo en el aire.','Tiene todos sus lados iguales.','Contalos uno por uno.']},
    {q:'¿Qué cuerpo tiene forma de pelota?',o:['Cubo','Esfera','Cilindro','Pirámide'],a:1,h:['La pelota es redonda por todos lados.','El cubo es como un dado.','El cilindro es como una lata.']},
